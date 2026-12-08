@@ -243,7 +243,7 @@ test('Lighthouse import script is delivered only within the private app',async()
   assert.match(await r.text(),/export function readLighthouse/);
 });
 
-test('default Lighthouse import works without a site URL or any live request',async t=>{
+test('optional Lighthouse import works without a site URL or any live request',async t=>{
   const nodes=new Map();
   function make(id){return {id,children:[],events:{},hidden:true,textContent:'',value:'',files:[],append(x){this.children.push(x);},replaceChildren(){this.children=[];},addEventListener(k,f){this.events[k]=f;}};}
   const get=id=>{if(!nodes.has(id))nodes.set(id,make(id));return nodes.get(id);};
@@ -261,7 +261,53 @@ test('default Lighthouse import works without a site URL or any live request',as
     assert.doesNotMatch(get('offline-note').value,/secret/);
     const home=await worker.fetch(new Request('https://private-tool.example.org/',{headers:{'oai-authenticated-user-id':'owner'}}),{});
     const html=await home.text();
-    assert.ok(html.indexOf('id="lighthouse-file"')<html.indexOf('id="live-tools"'));
-    assert.match(html,/<details id="live-tools">/);
+    assert.ok(html.indexOf('id="url"')<html.indexOf('id="lighthouse-file"'));
+    assert.match(html,/<details id="import-tools">/);
   }finally{delete globalThis.document;}
+});
+
+test('Page Scan reads only the entered URL; it does not crawl links or search for a sitemap',async()=>{
+  const {fullAudit}=await import('./dist/server/full-audit.mjs');
+  const visited=[];
+  const net=async url=>{visited.push(url.href);return {url,status:200,html:'fixture'};};
+  const parse=async()=>({links:[{href:'/contact',text:'Contact'},{href:'/services',text:'Services'}],top:new Set(),hasForm:true,markers:{phone:true}});
+  const r=await fullAudit(new URL('https://example.org/specific/'),'tool.example.net',{net,parse,publicURL,singlePage:true});
+  assert.deepEqual(visited,['https://example.org/specific/']);
+  assert.equal(r.singlePage,true);assert.equal(r.remaining,2);assert.equal(r.pages[0].contactDetails,true);
+  assert.match(r.note,/not visited/);assert.match(r.note,/Contact form detected/);
+});
+test('a capped daily allowance does not block or charge Page Scan',async()=>{
+  const {DatabaseSync}=await import('node:sqlite');
+  const {budgetSql}=await import('./dist/server/index.js');
+  const db=new DatabaseSync(':memory:');
+  try{
+    db.exec('CREATE TABLE audit_budget (slot INTEGER PRIMARY KEY CHECK(slot=1), day INTEGER NOT NULL, used INTEGER NOT NULL, last_ms INTEGER NOT NULL); INSERT INTO audit_budget VALUES(1,30000,30,100000)');
+    const count=()=>db.prepare('SELECT used FROM audit_budget').get().used;
+    const step=(day,now,charge)=>db.prepare(budgetSql).run({'?1':day,'?2':now,'?3':charge}).changes;
+    assert.equal(step(30000,108000,1),0);
+    assert.equal(step(30000,108000,0),1);
+    assert.equal(count(),30);
+    assert.equal(step(30000,109000,0),0);
+    assert.equal(step(30001,116000,0),1);
+    assert.equal(count(),0);
+    assert.equal(step(30001,124000,1),1);
+    assert.equal(count(),1);
+  }finally{db.close();}
+});
+test('Page Scan button submits scan mode as the default and charges zero',async t=>{
+  const host='https://private-tool.example.org';
+  const parameters=[];
+  t.mock.method(globalThis,'fetch',async raw=>{
+    const url=new URL(raw);
+    if(url.hostname==='cloudflare-dns.com')return Response.json({Status:0,Answer:url.searchParams.get('type')==='A'?[{type:1,data:'93.184.216.34'}]:[]});
+    assert.equal(url.href,'https://example.org/');
+    return new Response('',{status:404});
+  });
+  const headers={'oai-authenticated-user-id':'owner',Origin:host,'Content-Type':'application/json'};
+  const env={LIMITS:{prepare:()=>({bind:(...args)=>{parameters.push(args);return {run:async()=>({meta:{changes:1}})};}})}};
+  const result=await worker.fetch(new Request(host+'/check',{method:'POST',headers,body:JSON.stringify({mode:'scan',url:'example.org'})}),env);
+  assert.equal(result.status,200);assert.equal(parameters[0][2],0);
+  assert.equal((await result.json()).singlePage,true);
+  const home=await worker.fetch(new Request(host,{headers}),{});
+  assert.match(await home.text(),/<select id="mode"><option value="scan">Page Scan<\/option>/);
 });

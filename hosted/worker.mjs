@@ -8,11 +8,11 @@ const CONTACT = /\b(contact|consultation|get in touch|talk to us|reach us|reques
 const SITE_HOST = u => u.hostname.replace(/^www\./, '');
 const short = s => s.replace(/\s+/g, ' ').trim().slice(0,160);
 const json = (data, status=200) => Response.json(data,{status,headers:{'Cache-Control':'no-store','X-Content-Type-Options':'nosniff'}});
-const budgetSql = `INSERT INTO audit_budget(slot,day,used,last_ms) VALUES(1,?1,1,?2)
+export const budgetSql = `INSERT INTO audit_budget(slot,day,used,last_ms) VALUES(1,?1,?3,?2)
 ON CONFLICT(slot) DO UPDATE SET day=excluded.day,
-used=CASE WHEN audit_budget.day=excluded.day THEN audit_budget.used+1 ELSE 1 END,
+used=CASE WHEN audit_budget.day=excluded.day THEN audit_budget.used+excluded.used ELSE excluded.used END,
 last_ms=excluded.last_ms
-WHERE excluded.last_ms-audit_budget.last_ms>=8000 AND (audit_budget.day<>excluded.day OR audit_budget.used<30)`;
+WHERE excluded.last_ms-audit_budget.last_ms>=8000 AND (excluded.used=0 OR audit_budget.day<>excluded.day OR audit_budget.used<30)`;
 
 export function publicURL(input, base) {
   if (typeof input!=='string' || !input.trim() || input.length>2048 || /[\\\x00-\x1f\x7f]/.test(input)) throw Error('Enter a public website URL.');
@@ -291,15 +291,15 @@ export default { async fetch(request, env) {
     const reader=request.body.getReader(), decoder=new TextDecoder();let size=0, raw='';
     for(;;){const {done,value}=await reader.read();if(done)break;size+=value.length;if(size>4096){await reader.cancel();throw Error();}raw+=decoder.decode(value,{stream:true});}
     const data=JSON.parse(raw+decoder.decode());start=publicURL(data.url); mode=data.mode;
-    if(mode!=null && mode!=='quick' && mode!=='full')throw Error();
+    if(mode!=null && mode!=='quick' && mode!=='full' && mode!=='scan')throw Error();
     if(verification && start.href!=='https://clarkoperations.com/')throw Error();
     if(SITE_HOST(start)===SITE_HOST(url))throw Error();
   }catch{return json({error:'Enter a public website URL without credentials, special ports, or query parameters.'},400);}
   const now=Date.now();
   try{
-    const taken=await env.LIMITS.prepare(budgetSql).bind(Math.floor(now/86400000),now).run();
-    if(taken.meta.changes!==1)return json({error:'Check limit reached. Wait eight seconds between checks. The daily limit is 30 and resets at midnight UTC.'},429);
+    const taken=await env.LIMITS.prepare(budgetSql).bind(Math.floor(now/86400000),now,mode==='scan'?0:1).run();
+    if(taken.meta.changes!==1)return json({error:mode==='scan'?'Wait eight seconds between checks, then try again. Page Scan does not use the daily link-check and audit allowance.':'Link-check or audit limit reached. Wait eight seconds between runs. If the daily cap of 30 is reached, select Page Scan or try after midnight UTC.'},429);
   }catch{return json({error:'The checkup is temporarily unavailable. Please try again later.'},503);}
-  try{return json(mode==='full'?await fullAudit(start,SITE_HOST(url),{net:fetchPage,parse,publicURL}):await audit(start,SITE_HOST(url)));}
+  try{return json((mode==='full'||mode==='scan')?await fullAudit(start,SITE_HOST(url),{net:fetchPage,parse,publicURL,singlePage:mode==='scan'}):await audit(start,SITE_HOST(url)));}
   catch(e){const message=String(e.message||'');if(verification)return json({error:'Verification request failed.',detail:message.slice(0,250)},422);return json({error:/^(Only public|The page responded|The website address|This redirect|The URL did not|This page is larger|Too many redirects|Use a public)/.test(message)?message:'The website could not be reached. Try opening it in your browser first.'},422);}
 } };

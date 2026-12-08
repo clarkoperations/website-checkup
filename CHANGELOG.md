@@ -1,5 +1,11 @@
 # Changelog
 
+## v0.3.3 · 2026-12-08
+
+- Make the hosted app URL-first again with a default single-page scan. No report download or upload is required.
+- Keep the eight-second cooldown while exempting Page Scan from the shared daily link-check and audit allowance.
+- Preserve optional Lighthouse import, Quick Link Check, and Full Audit.
+
 ## v0.3.2 · 2026-12-08
 
 - Make browser-local Lighthouse import the default, with no live URL check required.

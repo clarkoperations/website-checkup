@@ -38,7 +38,7 @@ function sitemapIndex(xml) {
   return [...xml.matchAll(/<sitemap(?:\s[^>]*)?>\s*<loc(?:\s[^>]*)?>\s*([^<]+?)\s*<\/loc\s*>/gi)].slice(0,25).map(m=>xmlDecode(m[1]).trim());
 }
 
-export async function fullAudit(start,ownHost,{net,parse,publicURL}) {
+export async function fullAudit(start,ownHost,{net,parse,publicURL,singlePage=false}) {
   const scope=siteKey(start),dns=new Map(),queue=new Map(),attempted=new Set(),landed=new Set(),pages=[],verified=[],manual=[];
   const opts={httpsOnly:true};
   const entered=start.href, homepage=new URL('/',start);
@@ -71,7 +71,7 @@ export async function fullAudit(start,ownHost,{net,parse,publicURL}) {
       const signals=r.parsed?pageEvidence(r.parsed,r.end,r.robotsHeader):null;
       if(signals)for(const f of signals.findings)finding(f,r.end,r.item.source,12+r.item.priority);
       pages.push({url:r.url,final:r.end,status:r.status,state:r.error?r.error.state==='verified'?'Issue found':'Not verified':'HTML checked',via:r.item.source,
-        contactForm:r.parsed?.hasForm===true,title:signals?.title||'',viewport:signals?.viewport||null,canonical:signals?.canonical||[]});
+        contactForm:r.parsed?.hasForm===true,contactDetails:!!(r.parsed?.markers?.phone||r.parsed?.markers?.email||r.parsed?.markers?.protectedEmail||r.parsed?.links.some(l=>/^(?:tel|mailto):/i.test(l.href))),title:signals?.title||'',viewport:signals?.viewport||null,canonical:signals?.canonical||[]});
       if(!r.parsed)continue;
       for(const l of r.parsed.links.slice(0,300)){
         if(l.href.startsWith('#'))continue;
@@ -82,9 +82,9 @@ export async function fullAudit(start,ownHost,{net,parse,publicURL}) {
   const https=new URL(entered);https.protocol='https:';
   const homeHttps=new URL(homepage);homeHttps.protocol='https:';
   await crawlBatch([{url:https,priority:0,source:null}]);
-  if(homeHttps.href!==https.href&&!landed.has(homeHttps.href))await crawlBatch([{url:homeHttps,priority:1,source:null}]);
+  if(!singlePage&&homeHttps.href!==https.href&&!landed.has(homeHttps.href))await crawlBatch([{url:homeHttps,priority:1,source:null}]);
   let sitemap='Not read';
-  if(pages.some(p=>p.state==='HTML checked')){
+  if(!singlePage&&pages.some(p=>p.state==='HTML checked')){
     const canonical=pages.find(p=>p.state==='HTML checked').final;
     const siteMapURL=new URL('/sitemap.xml',canonical);
     try{
@@ -124,9 +124,11 @@ export async function fullAudit(start,ownHost,{net,parse,publicURL}) {
   }
   const ranked=verified.sort((a,b)=>a.priority-b.priority);
   const priorities=ranked.slice(0,3),checked=pages.filter(p=>p.state==='HTML checked').length;
-  const coverage=checked?checked+' of '+pages.length+' sampled HTTPS page(s) had readable HTML.':'No sampled page HTML was checked. Contact paths and links were not assessed.';
-  const note=['Website audit: '+entered,coverage,
+  const coverage=checked?(singlePage?'The entered page had readable HTML. Links were found but were not visited.':checked+' of '+pages.length+' sampled HTTPS page(s) had readable HTML.'):'No sampled page HTML was checked. Contact paths and links were not assessed.';
+  const note=[(singlePage?'Website page scan: ':'Website audit: ')+entered,coverage,
+    ...(singlePage&&checked&&pages[0].contactForm?['Contact form detected in page HTML; delivery not checked.']:[]),
+    ...(singlePage&&checked&&pages[0].contactDetails?['Phone or email details detected in page HTML.']:[]),
     ...(priorities.length?priorities.map(f=>'- '+f.title+' at '+f.url+' — '+f.evidence):[checked?'No verified priority issues in this sample.':'No page-content verdict was made.']),
     ...(manual.length?[manual.length+' result(s) need a manual check; do not treat as confirmed defects.']:[])].join('\n');
-  return {page:entered,pages,priorities,additional:ranked.slice(3),manual,coverage,sitemap,remaining:queue.size,checked,note};
+  return {page:entered,singlePage,pages,priorities,additional:ranked.slice(3),manual,coverage,sitemap,remaining:queue.size,checked,note};
 }

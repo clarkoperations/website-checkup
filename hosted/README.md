@@ -14,7 +14,7 @@ This version runs as a Cloudflare Worker on an owner-private ChatGPT Site. Sign 
 2. Create an owner-private ChatGPT Site. In this checkout, create `.openai/hosting.json` with your own Site project ID and `d1` set to `LIMITS`. Keep the project ID out of the public repository.
 3. Deploy the Worker entry point `dist/server/index.js` with its build output and the SQL migration under `drizzle/`. Keep owner-only access when deploying or rolling back.
 
-The service allows one check every eight seconds and up to 30 checks per UTC day. The database stores only the rate-limit counter, not submitted URLs, contact details, or reports. The optional deployment smoke test is restricted to ClarkOperations.com and disabled unless a separate runtime secret is configured. Never commit that secret, account IDs, or prospect data.
+The service allows one web check every eight seconds. Quick link checks and Full Audits share up to 30 runs per UTC day; Page Scan does not count against that allowance. The database stores only the rate-limit counter, not submitted URLs, contact details, or reports. The optional deployment smoke test is restricted to ClarkOperations.com and disabled unless a separate runtime secret is configured. Never commit that secret, account IDs, or prospect data.
 
 ## Full Audit
 
@@ -26,4 +26,8 @@ Full Audit checks titles, descriptions, explicit noindex directives, canonical l
 
 ### Mobile review and performance
 
-Select a sampled page, open it on a phone using the manual checklist, or open PageSpeed Insights with that public URL. Export a Mobile or Desktop Lighthouse report as JSON in Chrome DevTools and use the default import panel to review lab measurements, selected accessibility findings, and the mobile screenshot when available. Matching page-level visitor data is shown separately if included. The file is read locally, not uploaded or retained. A live URL check is not required and importing does not count toward the daily live-check cap. The imported findings can be copied into a HubSpot note. The app does not provision or use a PageSpeed API key or click a prospect's menu or forms.
+Select a sampled page, open it on a phone using the manual checklist, or open PageSpeed Insights with that public URL. Export a Mobile or Desktop Lighthouse report as JSON in Chrome DevTools and use the optional import panel to review lab measurements, selected accessibility findings, and the mobile screenshot when available. Matching page-level visitor data is shown separately if included. The file is read locally, not uploaded or retained. A live URL check is not required and importing does not count toward the daily live-check cap. The imported findings can be copied into a HubSpot note. The app does not provision or use a PageSpeed API key or click a prospect's menu or forms.
+
+## Page Scan (default)
+
+Paste a public URL and choose Scan page. The app reads that page over HTTPS, following supported same-site redirects, and reports contact signals, HTML metadata, and discovered links without visiting them or checking a sitemap. It uses no daily audit allowance, no uploaded file, and no external performance API. The shared eight-second cooldown still applies.
