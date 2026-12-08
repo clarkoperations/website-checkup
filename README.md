@@ -23,3 +23,5 @@ Tests: `python3 -m unittest -v`
 The tool does not render JavaScript or judge the real mobile layout. It skips query-string URLs, common account/checkout routes, downloads and off-site links. The local web page listens only on loopback and rejects other origins. Fetches resolve and check public IPs on each redirect and send no cookies or credentials. Inputs and reports aren’t saved by the tool; websites still see routine web requests from your connection. Do not deploy this local-only app to public hosting as-is.
 
 This public repository contains only source and tests. Keep prospect lists, notes, and credentials out of GitHub.
+
+The separate [hosted version](hosted/) uses a private ChatGPT Site. The local Mac tool above is unchanged.

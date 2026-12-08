@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Website Checkup | Clark Operations</title>
+<style>
+:root{color-scheme:light;--ink:#0d1b2a;--paper:#f6f4ee;--line:#d9d5c9;--accent:#245545;--muted:#505851}
+*{box-sizing:border-box}
+body{margin:0;background:var(--paper);color:var(--ink);font:16px/1.55 system-ui,sans-serif}
+main{max-width:740px;margin:auto;padding:clamp(1.2rem,5vw,3rem)}
+.eyebrow{color:var(--accent);font-weight:700;font-size:.79rem;letter-spacing:.13em;text-transform:uppercase}
+h1{font:700 clamp(2.2rem,7vw,3.5rem)/1.07 Georgia,serif;margin:.35rem 0 .7rem}
+h2{font-size:1.15rem;margin:0 0 .6rem}
+p{margin:.4rem 0 .8rem}.muted{color:var(--muted)}
+section{background:#fff;border:1px solid var(--line);border-radius:14px;padding:1.1rem;margin:1rem 0}
+label{font-weight:650;display:block;margin-bottom:.35rem}.entry{display:flex;flex-wrap:wrap;gap:.55rem}
+input,button,textarea{font:inherit;border-radius:8px}input,textarea{color:var(--ink);border:1px solid #aaa99e;padding:.65rem;background:white}
+input{min-width:0;flex:1 1 17rem}button{background:var(--accent);border:1px solid transparent;color:white;padding:.65rem .95rem;cursor:pointer;font-weight:650}
+button:disabled{opacity:.65;cursor:wait}:focus-visible{outline:3px solid #ab682a;outline-offset:3px}
+textarea{display:block;width:100%;min-height:12rem;resize:vertical;margin:0 0 .65rem}ul{padding-left:1.2rem;margin:.3rem 0}li{overflow-wrap:anywhere;margin:.35rem 0}
+.tags{display:flex;flex-wrap:wrap;gap:.45rem;margin:.6rem 0}.tag{border-radius:999px;background:#edf2ec;padding:.28rem .62rem;font-size:.88rem}
+summary{cursor:pointer;padding:.4rem 0;font-weight:650}#status{min-height:1.5em}#status.error{color:#8b2320}
+</style>
+<main>
+<header>
+<div class="eyebrow">Clark Operations · Internal tool</div>
+<h1>Website checkup</h1>
+<p>Get one useful observation before you reach out. Check a page, verify the finding, and copy a short note into HubSpot.</p>
+</header>
+<section>
+<form id="form">
+<label for="url">Public page URL</label>
+<div class="entry"><input id="url" name="url" placeholder="clarkoperations.com" inputmode="url" autocomplete="off" spellcheck="false" maxlength="2048" required><button id="run">Run check</button></div>
+<p class="muted">One page at a time. Checks up to 12 links from the page. No forms are submitted. URLs and reports are not stored or sent to HubSpot.</p>
+</form>
+<div id="status" role="status" aria-live="polite"></div>
+</section>
+<div id="result" hidden>
+<section aria-labelledby="findings-title">
+<h2 id="findings-title">What the check found</h2>
+<p id="target"></p>
+<div id="tags" class="tags"></div>
+<ul id="contacts"></ul>
+<details><summary>Sampled links</summary><ul id="links"></ul></details>
+<p class="muted">This reads page HTML, not the rendered mobile layout. A blocked response or timeout is not counted as a broken link.</p>
+</section>
+<section aria-labelledby="note-title">
+<h2 id="note-title">HubSpot note</h2>
+<label class="muted" for="note">Review or edit before copying</label>
+<textarea id="note" spellcheck="false"></textarea>
+<button id="copy" type="button">Copy note</button>
+<span id="copied" role="status"></span>
+</section>
+</div>
+</main>
+<script>
+'use strict';
+const $ = id => document.getElementById(id);
+const add = (parent, tag, text, className) => {
+  const el = document.createElement(tag);
+  el.textContent = text;
+  if (className) el.className = className;
+  parent.append(el);
+};
+$('form').addEventListener('submit', async event => {
+  event.preventDefault();
+  $('run').disabled = true;
+  $('result').hidden = true;
+  $('status').className = '';
+  $('status').textContent = 'Checking the page and its links…';
+  $('copied').textContent = '';
+  try {
+    const response = await fetch('/check', {
+      method: 'POST', headers: {'Content-Type':'application/json'},
+      body: JSON.stringify({url: $('url').value})
+    });
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.error || 'The check did not finish.');
+    $('target').textContent = data.page;
+    for (const id of ['tags', 'contacts', 'links']) $(id).replaceChildren();
+    const broken = data.checks.filter(item => item.state === 'Broken').length;
+    const manual = data.checks.filter(item => item.state === 'Needs a manual check').length;
+    for (const label of [`${data.checks.length} links sampled`, `${broken} broken`, `${manual} need a manual check`, `${data.phone_count} phone · ${data.email_count} email links`]) add($('tags'), 'span', label, 'tag');
+    if (!data.contacts.length) add($('contacts'), 'li', 'No on-site contact or consultation link detected in the page HTML.');
+    for (const item of data.contacts.slice(0, 5)) add($('contacts'), 'li',
+      `${item.labels[0] || 'Contact link'} · ${item.top ? 'header/navigation' : 'elsewhere on page'} · ${item.url}`);
+    if (!data.checks.length) add($('links'), 'li', 'No eligible on-site page links to sample.');
+    for (const item of data.checks) add($('links'), 'li',
+      `${item.state}${item.status ? ' · HTTP ' + item.status : ''} · ${item.url}`);
+    $('note').value = data.note;
+    $('result').hidden = false;
+    $('status').textContent = 'Check complete.';
+  } catch (error) {
+    $('status').className = 'error';
+    $('status').textContent = error.message;
+  } finally {
+    $('run').disabled = false;
+  }
+});
+$('copy').addEventListener('click', async () => {
+  try {
+    await navigator.clipboard.writeText($('note').value);
+    $('copied').textContent = 'Copied.';
+  } catch {
+    $('note').focus();
+    $('note').select();
+    $('copied').textContent = 'Note selected. Press Command+C to copy.';
+  }
+});
+</script>
+</html>
