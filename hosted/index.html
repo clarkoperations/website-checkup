@@ -41,6 +41,7 @@ summary{cursor:pointer;padding:.4rem 0;font-weight:650}#status{min-height:1.5em}
 <h2 id="next-title">Recommended next step</h2>
 <p id="next-action"></p>
 <p id="next-reason" class="muted"></p>
+<details id="optional-tip" hidden><summary>Optional improvement</summary><p id="optional-text" class="muted"></p></details>
 </section>
 <section aria-labelledby="findings-title">
 <h2 id="findings-title">What the check found</h2>
@@ -95,6 +96,9 @@ $('form').addEventListener('submit', async event => {
       `${item.state}${item.status ? ' · HTTP ' + item.status : ''} · ${item.url}`);
     $('next-action').textContent = data.recommendation.action;
     $('next-reason').textContent = data.recommendation.reason;
+    $('optional-tip').hidden = !data.optionalTip;
+    $('optional-tip').open = false;
+    $('optional-text').textContent = data.optionalTip || '';
     $('note').value = data.note;
     $('result').hidden = false;
     $('status').textContent = 'Check complete.';

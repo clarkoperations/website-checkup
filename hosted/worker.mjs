@@ -146,9 +146,6 @@ export function chooseNext({primary, contactCheck, profile, broken, unclear, ext
   if(!primary.top)return result('buried-contact',
     'Put the existing contact link in the main menu so visitors do not have to look for it.',
     'A contact link already exists at '+primary.url+', but it was not detected in header or navigation markup.');
-  if(profile?.hasForm&&!profile.direct&&!direct)return result('form-fallback',
-    'Add a clickable email address or phone number next to the inquiry form.',
-    'A form or form embed was detected on the contact page, but no clickable phone or email was found on either page.');
   if(profile&&!profile.hasForm&&!profile.direct&&!direct)return result('contact-page-options',
     'Open the contact page on a phone and make sure there is an obvious way to send an inquiry.',
     'The contact page loads, but its HTML did not show a recognized form, clickable phone number, or email link.');
@@ -156,7 +153,7 @@ export function chooseNext({primary, contactCheck, profile, broken, unclear, ext
     'Open the unverified link in a browser before suggesting any changes.',
     'The checkup could not confirm '+unclear[0].url+'; it was not counted as broken.');
   return result('no-obvious-fix',
-    'No obvious fix from this scan. Lead with a question about how inquiries are handled rather than pitching a website repair.',
+    'No priority fix found in this check. If you reach out, ask how the business handles inquiries rather than pitching a repair.',
     'A contact route was found in the header or navigation, and no sampled link returned 404 or 410.');
 }
 
@@ -220,6 +217,9 @@ export async function audit(start, ownHost, net=fetchPage, parser=parse) {
   }
   const broken=checks.filter(x=>x.state==='Broken'), unclear=checks.filter(x=>x.state==='Needs a manual check');
   const recommendation=chooseNext({primary,contactCheck:checks.find(x=>x.url===primary?.url),profile,broken,unclear,external,direct:phones.size+emails.size>0});
+  const optionalTip=recommendation.kind==='no-obvious-fix'&&profile?.hasForm&&!profile.direct&&!phones.size&&!emails.size
+    ? 'If visitors need an alternative to the form, consider adding a clickable email address. A form-only contact path is fine if it works for the business.'
+    : null;
   const contact=primary?((primary.labels[0]||'Contact link')+' found '+(primary.top?'in header/navigation markup':'elsewhere on the page')+': '+primary.url+'.'):'No on-site contact or consultation link detected in the page HTML.';
   const note=[
     'Website checkup: '+page.url.href, 'Contact path: '+contact,
@@ -229,7 +229,7 @@ export async function audit(start, ownHost, net=fetchPage, parser=parse) {
     'Next step: '+recommendation.action,
     'Why: '+recommendation.reason
   ].join('\n');
-  return {page:page.url.href,contacts:cs,phone_count:phones.size,email_count:emails.size,eligible:candidates.size,checks,recommendation,note};
+  return {page:page.url.href,contacts:cs,phone_count:phones.size,email_count:emails.size,eligible:candidates.size,checks,recommendation,optionalTip,note};
 }
 
 export default { async fetch(request, env) {

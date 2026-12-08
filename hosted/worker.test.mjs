@@ -45,7 +45,6 @@ test('recommendation changes with the finding and includes an evidence line',asy
     [{primary:null,direct:true},'surface-direct-contact'],
     [{primary:null},'missing-contact'],
     [{primary:{...contact,top:false}},'buried-contact'],
-    [{profile:{hasForm:true,direct:false}},'form-fallback'],
     [{profile:{hasForm:false,direct:false}},'contact-page-options'],
     [{unclear:[blocked]},'manual-link'],
     [{profile:{hasForm:true,direct:true}},'no-obvious-fix']
@@ -67,4 +66,18 @@ test('a working same-page contact menu counts without a duplicate fetch',async()
   assert.equal(total,1);
   assert.equal(r.contacts[0].url,'https://example.org/#contact');
   assert.equal(r.recommendation.kind,'no-obvious-fix');
+});
+
+test('form-only contact is not a priority fix and optional advice is not copied',async()=>{
+  const parser=async html=>html==='home'?{top:new Set(['/contact']),links:[{href:'/contact',text:'Contact'}]}:
+    {top:new Set(),links:[],hasForm:true};
+  const net=async url=>({status:200,url,html:url.pathname==='/'?'home':'contact'});
+  const r=await audit(new URL('https://example.org/'),'private-tool.example.org',net,parser);
+  assert.equal(r.recommendation.kind,'no-obvious-fix');
+  assert.match(r.optionalTip,/consider adding a clickable email/);
+  assert.doesNotMatch(r.note,/consider adding a clickable email/);
+  const broken=async url=>({status:url.pathname==='/'?200:404,url,html:'home'});
+  const b=await audit(new URL('https://example.org/'),'private-tool.example.org',broken,parser);
+  assert.equal(b.recommendation.kind,'broken-contact');
+  assert.equal(b.optionalTip,null);
 });
