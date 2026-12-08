@@ -21,11 +21,16 @@ textarea{display:block;width:100%;min-height:12rem;resize:vertical;margin:0 0 .6
 #next-action{font-weight:650;margin-bottom:.25rem}#next-reason{overflow-wrap:anywhere;margin-bottom:0}
 .tags{display:flex;flex-wrap:wrap;gap:.45rem;margin:.6rem 0}.tag{border-radius:999px;background:#edf2ec;padding:.28rem .62rem;font-size:.88rem}
 .mode{margin-bottom:.75rem}.mode select{padding:.35rem .55rem;max-width:100%}.audit-line{display:block;color:var(--muted);font-size:.9rem}.audit-findings li{margin:.55rem 0}.audit-header{overflow-wrap:anywhere}.lab-shot{max-width:min(100%,400px);height:auto;display:block;margin:1rem 0;border:1px solid var(--line)}.deeper-select{max-width:100%;padding:.35rem .55rem}.inline-check input{margin-right:.45rem}.inline-check label{font-weight:400}.helper-links a{display:inline-block;margin-right:.8rem}summary{cursor:pointer;padding:.4rem 0;font-weight:650}#status{min-height:1.5em}#status.error{color:#8b2320}
+#export-panel{max-width:740px;margin:0 auto 2rem;padding:clamp(1.2rem,5vw,3rem)}
+.export-actions{display:flex;flex-wrap:wrap;gap:.55rem;align-items:center;margin:1rem 0}
+.export-actions [hidden]{display:none!important}
+.export-actions a{display:inline-block;background:var(--accent);border-radius:8px;color:#fff;padding:.65rem .95rem;text-decoration:none;font-weight:650}
 @media print{
   @page{margin:15mm}
   body{background:#fff;color:#111;font:11pt/1.45 system-ui,sans-serif}
   body.printing main{display:none!important}
-  body.printing #print-report[hidden]{display:block!important}
+  body.printing #export-panel{max-width:none;margin:0;padding:0}
+  body.printing #export-panel .export-ui{display:none!important}
   #print-report{overflow-wrap:anywhere}
   #print-report header{border-bottom:1px solid #888;margin:0 0 12pt;padding:0 0 9pt}
   #print-report h1{font-size:25pt;margin:4pt 0}
@@ -128,7 +133,20 @@ textarea{display:block;width:100%;min-height:12rem;resize:vertical;margin:0 0 .6
 </section>
 </div>
 </main>
-<article id="print-report" hidden></article>
+<section id="export-panel" aria-labelledby="export-title" tabindex="-1" hidden>
+<div class="export-ui">
+<h2 id="export-title">Report export</h2>
+<p id="export-help" class="muted">Save or share a text PDF, or print the full preview below.</p>
+<div class="export-actions">
+<a id="download-pdf" download="website-checkup.pdf" target="_blank" rel="noopener">Save PDF</a>
+<button id="share-pdf" type="button" hidden>Share PDF</button>
+<button id="native-print" type="button">Print preview</button>
+<button id="close-export" type="button">Close</button>
+</div>
+<p id="export-status" role="status" aria-live="polite"></p>
+</div>
+<article id="print-report"></article>
+</section>
 <script>
 'use strict';
 const $ = id => document.getElementById(id);
@@ -138,15 +156,68 @@ const add = (parent, tag, text, className) => {
   if (className) el.className = className;
   parent.append(el);
 };
-let livePrint = null;
-function printReport(source, title, date) {
+let livePrint = null, pdfURL = null, pdfFile = null;
+function pdfLiteral(s) {
+  const common={'’':39,'‘':39,'“':34,'”':34,'–':45,'—':45,'→':62,'•':183,'…':133,'€':128,'™':153};
+  let result='';
+  for (const ch of s) {
+    const n=ch.charCodeAt(0), code=common[ch]??(n>=32&&n<=255?n:63);
+    result+='\\'+code.toString(8).padStart(3,'0');
+  }
+  return '('+result+')';
+}
+function reportPDF(title, dateLine, text) {
+  const width=81, lines=[];
+  for (const paragraph of text.split(/\r?\n/)) {
+    let line='';
+    for (const word of paragraph.trim().split(/\s+/).filter(Boolean)) {
+      if(line&&line.length+1+word.length>width){lines.push(line);line='';}
+      let chunk=word;
+      while(chunk.length>width){lines.push(chunk.slice(0,width));chunk=chunk.slice(width);}
+      line+=(line?' ':'')+chunk;
+    }
+    lines.push(line);
+  }
+  const pageLength=42, count=Math.max(1,Math.ceil(lines.length/pageLength));
+  const objects=['<< /Type /Catalog /Pages 2 0 R >>','',
+    '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>',
+    '<< /Type /Font /Subtype /Type1 /BaseFont /Courier /Encoding /WinAnsiEncoding >>'];
+  const kids=[];
+  const show=(font,size,x,y,text)=>'BT /'+font+' '+size+' Tf '+x+' '+y+' Td '+pdfLiteral(text)+' Tj ET\n';
+  for(let i=0;i<count;i++){
+    const p=5+i*2;kids.push(p+' 0 R');
+    let content='0.14 0.33 0.27 rg\n'+show('F1',11,48,747,'CLARK OPERATIONS')+show('F1',23,48,715,title);
+    content+='0.36 0.40 0.39 rg\n'+show('F2',9,48,692,dateLine||'Website Checkup report')+'0.7 0.74 0.71 RG 48 678 m 564 678 l S\n0.09 0.12 0.12 rg\n';
+    lines.slice(i*pageLength,(i+1)*pageLength).forEach((line,j)=>{if(line)content+=show('F2',10,48,656-j*14,line);});
+    content+=show('F2',9,48,40,'Website Checkup | '+(i+1)+' / '+count);
+    objects.push('<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents '+(p+1)+' 0 R >>');
+    objects.push('<< /Length '+content.length+' >>\nstream\n'+content+'endstream');
+  }
+  objects[1]='<< /Type /Pages /Count '+count+' /Kids ['+kids.join(' ')+'] >>';
+  let doc='%PDF-1.4\n';
+  const positions=['0000000000 65535 f '];
+  objects.forEach((obj,i)=>{positions.push(String(doc.length).padStart(10,'0')+' 00000 n ');doc+=(i+1)+' 0 obj\n'+obj+'\nendobj\n';});
+  const xref=doc.length;
+  return doc+'xref\n0 '+positions.length+'\n'+positions.join('\n')+'\ntrailer\n<< /Size '+positions.length+' /Root 1 0 R >>\nstartxref\n'+xref+'\n%%EOF\n';
+}
+function closeExport(){
+  document.body.classList.remove('printing');
+  $('export-panel').hidden=true;
+  $('print-report').replaceChildren();
+  if(pdfURL)URL.revokeObjectURL(pdfURL);
+  pdfURL=null;pdfFile=null;
+  $('download-pdf').removeAttribute('href');
+  $('export-status').textContent='';
+}
+function openExport(source, title, date) {
   if (!source || source.hidden) return;
+  closeExport();
   const paper = $('print-report');
-  paper.replaceChildren();
   const header = document.createElement('header');
+  const dateLine=date?'Checked '+date.toLocaleString()+'.':'';
   add(header,'div','Clark Operations','eyebrow');
   add(header,'h1',title);
-  if (date) add(header,'p','Checked '+date.toLocaleString()+'.','muted');
+  if (dateLine) add(header,'p',dateLine,'muted');
   paper.append(header);
   const copy=source.cloneNode(true);
   for(const node of copy.querySelectorAll('[hidden],[data-print-omit],button,input,select,textarea')) node.remove();
@@ -155,20 +226,43 @@ function printReport(source, title, date) {
     for(const attribute of ['id','aria-labelledby','role','aria-live']) node.removeAttribute(attribute);
   }
   paper.append(copy);
-  document.body.classList.add('printing');
-  window.print();
+  const panel=$('export-panel');panel.hidden=false;panel.focus();
+  try{
+    const text=copy.innerText||copy.textContent||'';
+    const blob=new Blob([reportPDF(title,dateLine,text)],{type:'application/pdf'});
+    const name='clark-operations-'+title.toLowerCase().replace(/[^a-z0-9]+/g,'-')+'.pdf';
+    pdfURL=URL.createObjectURL(blob);
+    $('download-pdf').href=pdfURL;$('download-pdf').download=name;$('download-pdf').hidden=false;
+    pdfFile=typeof File==='function'?new File([blob],name,{type:blob.type}):null;
+    let canShare=false;
+    try{canShare=!!(pdfFile&&navigator.share&&navigator.canShare?.({files:[pdfFile]}));}catch{}
+    $('share-pdf').hidden=!canShare;
+  }catch{
+    $('download-pdf').hidden=true;$('share-pdf').hidden=true;
+    $('export-status').textContent='PDF saving is unavailable in this browser. Open the app in Safari or Chrome, or use Print preview.';
+  }
 }
-window.addEventListener('afterprint',()=>{
-  document.body.classList.remove('printing');
-  $('print-report').replaceChildren();
+$('native-print').addEventListener('click',()=>{
+  if ($('export-panel').hidden) return;
+  document.body.classList.add('printing');
+  try{window.print();}catch{$('export-status').textContent='Printing is unavailable in this browser. Try Save PDF or Share PDF.';}
+});
+window.addEventListener('beforeprint',()=>{
+  if (!$('export-panel').hidden) document.body.classList.add('printing');
+});
+window.addEventListener('afterprint',()=>document.body.classList.remove('printing'));
+$('close-export').addEventListener('click',closeExport);
+$('share-pdf').addEventListener('click',async()=>{
+  if(!pdfFile)return;
+  try{await navigator.share({files:[pdfFile],title:'Website Checkup report'});}
+  catch(e){if(e?.name!=='AbortError')$('export-status').textContent='Sharing is unavailable in this browser. Try Save PDF or open this app in Safari.';}
 });
 $('print-live').addEventListener('click',()=>{
-  if (livePrint && !$('result').hidden) printReport($(livePrint.id),livePrint.title,livePrint.date);
+  if (livePrint && !$('result').hidden) openExport($(livePrint.id),livePrint.title,livePrint.date);
 });
 $('print-import').addEventListener('click',()=>{
-  if (!$('offline-note-section').hidden) printReport($('lighthouse-result'),'Lighthouse report review');
+  if (!$('offline-note-section').hidden) openExport($('lighthouse-result'),'Lighthouse report review');
 });
-
 $('mode').addEventListener('change', () => {
   const mode = $('mode').value;
   $('mode-help').textContent = mode==='full'
@@ -215,6 +309,7 @@ $('form').addEventListener('submit', async event => {
   $('mode').disabled = true;
   $('result').hidden = true;
   livePrint = null;
+  closeExport();
   $('status').className = '';
   $('status').textContent = mode==='full'?'Auditing sampled pages…':mode==='quick'?'Checking the page and its links…':'Reading the page…';
   $('copied').textContent = '';

@@ -1,5 +1,10 @@
 # Changelog
 
+## v0.3.5 · 2026-12-08
+
+- Open an in-app export preview instead of relying on the mobile browser to open its print dialog immediately.
+- Generate a text PDF locally for saving or sharing, with a separate native print action for the full preview.
+
 ## v0.3.4 · 2026-12-08
 
 - Print or save PDF from completed Page Scan, Quick Link Check, Full Audit, and Lighthouse reports.

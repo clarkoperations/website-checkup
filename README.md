@@ -4,7 +4,7 @@ A first-pass tool for turning one public page URL into a factual, editable HubSp
 
 - **Hosted edition:** see [hosted setup, current behavior, and limits](hosted/).
 - **Mac edition:** follow the steps below. The local edition uses the original simpler recommendation logic.
-- **Hosted version:** [0.3.4](VERSION). The hosted app includes a separate Full Audit mode for sampled HTTPS, redirects, availability, and basic search and accessibility evidence, plus a URL-first Page Scan and optional Lighthouse import. Page Scan does not consume the daily link-check and audit allowance. Completed reports can be printed or saved as PDF from the browser.
+- **Hosted version:** [0.3.5](VERSION). The hosted app includes a separate Full Audit mode for sampled HTTPS, redirects, availability, and basic search and accessibility evidence, plus a URL-first Page Scan and optional Lighthouse import. Page Scan does not consume the daily link-check and audit allowance. Completed reports open a print preview and offer a browser-generated text PDF.
 - **Version history:** see [CHANGELOG.md](CHANGELOG.md).
 
 ## Run on a Mac

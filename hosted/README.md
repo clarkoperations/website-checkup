@@ -34,4 +34,4 @@ Paste a public URL and choose Scan page. The app reads that page over HTTPS, fol
 
 ## Print or save a completed report
 
-Choose **Print / Save PDF** on either a completed URL check or an imported Lighthouse result. The browser print dialog shows a report-only layout with collapsed findings expanded and app controls and the separately editable HubSpot note omitted. Printing does not run another check or upload the report.
+Choose **Print / Save PDF** on either a completed URL check or an imported Lighthouse result. An in-app preview opens even when the browser cannot open its print dialog. **Save PDF** downloads a browser-generated text PDF, and **Share PDF** appears when the browser supports sharing files. **Print preview** invokes the browser's print dialog and can include any imported screenshot. Collapsed findings are expanded, and the app controls and separate HubSpot note are excluded. Export does not use another check or upload report contents.
