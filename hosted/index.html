@@ -41,7 +41,6 @@ summary{cursor:pointer;padding:.4rem 0;font-weight:650}#status{min-height:1.5em}
 <h2 id="next-title">Recommended next step</h2>
 <p id="next-action"></p>
 <p id="next-reason" class="muted"></p>
-<details id="optional-tip" hidden><summary>Optional improvement</summary><p id="optional-text" class="muted"></p></details>
 </section>
 <section aria-labelledby="findings-title">
 <h2 id="findings-title">What the check found</h2>
@@ -88,7 +87,8 @@ $('form').addEventListener('submit', async event => {
     const broken = data.checks.filter(item => item.state === 'Broken').length;
     const manual = data.checks.filter(item => item.state === 'Needs a manual check').length;
     for (const label of [`${data.checks.length} links sampled`, `${broken} broken`, `${manual} need a manual check`, `${data.phone_count} phone · ${data.email_count} email links`]) add($('tags'), 'span', label, 'tag');
-    if (!data.contacts.length) add($('contacts'), 'li', 'No on-site contact or consultation link detected in the page HTML.');
+    if (!data.contacts.length) add($('contacts'), 'li', 'No separate on-site contact link verified from the page HTML.');
+    if (data.contactTextDetected) add($('contacts'), 'li', 'Phone or email details were detected in the page text or markup.');
     for (const item of data.contacts.slice(0, 5)) add($('contacts'), 'li',
       `${item.labels[0] || 'Contact link'} · ${item.top ? 'header/navigation' : 'elsewhere on page'} · ${item.url}`);
     if (!data.checks.length) add($('links'), 'li', 'No eligible on-site page links to sample.');
@@ -96,9 +96,6 @@ $('form').addEventListener('submit', async event => {
       `${item.state}${item.status ? ' · HTTP ' + item.status : ''} · ${item.url}`);
     $('next-action').textContent = data.recommendation.action;
     $('next-reason').textContent = data.recommendation.reason;
-    $('optional-tip').hidden = !data.optionalTip;
-    $('optional-tip').open = false;
-    $('optional-text').textContent = data.optionalTip || '';
     $('note').value = data.note;
     $('result').hidden = false;
     $('status').textContent = 'Check complete.';

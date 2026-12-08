@@ -5,7 +5,7 @@ This version runs as a Cloudflare Worker on an owner-private ChatGPT Site. Sign 
 ## What the report means
 
 - Submit one public page URL. The check samples up to 12 internal page links, prioritizing the contact destination and navigation. HTTP 404 and 410 count as broken; blocked, failed, or inconclusive requests need a manual check.
-- The main recommendation uses what the check actually found. A broken contact path or a contact link that is hard to find takes priority. A form-only contact page can be a valid choice: a backup email appears only under **Optional improvement** and never enters the copied HubSpot note.
+- The main recommendation uses what the check actually found. A broken contact destination takes priority. The tool recognizes plain-text email addresses and common formatted phone numbers as well as clickable links. It asks for a browser check when it cannot verify a contact route and never recommends adding contact information just because it was not detected.
 - The tool reads page markup. It does not render JavaScript, submit forms, verify delivery, or make changes to a website. Review findings before using them in outreach.
 
 ## Build and deploy

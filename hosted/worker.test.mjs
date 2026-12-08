@@ -68,16 +68,33 @@ test('a working same-page contact menu counts without a duplicate fetch',async()
   assert.equal(r.recommendation.kind,'no-obvious-fix');
 });
 
-test('form-only contact is not a priority fix and optional advice is not copied',async()=>{
+test('form-only contact is not a priority fix and does not trigger email advice',async()=>{
   const parser=async html=>html==='home'?{top:new Set(['/contact']),links:[{href:'/contact',text:'Contact'}]}:
     {top:new Set(),links:[],hasForm:true};
   const net=async url=>({status:200,url,html:url.pathname==='/'?'home':'contact'});
   const r=await audit(new URL('https://example.org/'),'private-tool.example.org',net,parser);
   assert.equal(r.recommendation.kind,'no-obvious-fix');
-  assert.match(r.optionalTip,/consider adding a clickable email/);
   assert.doesNotMatch(r.note,/consider adding a clickable email/);
   const broken=async url=>({status:url.pathname==='/'?200:404,url,html:'home'});
   const b=await audit(new URL('https://example.org/'),'private-tool.example.org',broken,parser);
   assert.equal(b.recommendation.kind,'broken-contact');
-  assert.equal(b.optionalTip,null);
+  assert.doesNotMatch(b.note,/consider adding a clickable email/);
+});
+
+test('unlinked contact text is evidence; absent signals ask for verification, not a fix',async()=>{
+  const {contactText}=await import('./dist/server/index.js');
+  const text=contactText('<footer><p>Call (509) 555-0142</p><p>hello&#64;<span>example.org</span></p></footer>');
+  assert.deepEqual(text,{email:true,phone:true,protectedEmail:false});
+  assert.equal(contactText('<p><a data-cfemail="test">Email</a></p>').protectedEmail,true);
+  assert.deepEqual(contactText('<script>"test@example.org"</script><style>/* (509) 555-0199 */</style>'),{email:false,phone:false,protectedEmail:false});
+  const net=async url=>({status:200,url,html:'homepage'});
+  const parser=markers=>async()=>({top:new Set(),links:[],markers});
+  const known=await audit(new URL('https://example.org/'),'private-tool.example.org',net,parser(text));
+  assert.equal(known.recommendation.kind,'surface-direct-contact');
+  assert.equal(known.contactTextDetected,true);
+  assert.match(known.recommendation.action,/details found/i);
+  const unverified=await audit(new URL('https://example.org/'),'private-tool.example.org',net,parser({}));
+  assert.equal(unverified.recommendation.kind,'missing-contact');
+  assert.match(unverified.recommendation.action,/unverified/i);
+  assert.doesNotMatch(unverified.recommendation.action,/add a|move the/i);
 });
