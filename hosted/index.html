@@ -20,7 +20,7 @@ button:disabled{opacity:.65;cursor:wait}:focus-visible{outline:3px solid #ab682a
 textarea{display:block;width:100%;min-height:12rem;resize:vertical;margin:0 0 .65rem}ul{padding-left:1.2rem;margin:.3rem 0}li{overflow-wrap:anywhere;margin:.35rem 0}
 #next-action{font-weight:650;margin-bottom:.25rem}#next-reason{overflow-wrap:anywhere;margin-bottom:0}
 .tags{display:flex;flex-wrap:wrap;gap:.45rem;margin:.6rem 0}.tag{border-radius:999px;background:#edf2ec;padding:.28rem .62rem;font-size:.88rem}
-.mode{margin-bottom:.75rem}.mode select{padding:.35rem .55rem;max-width:100%}.audit-line{display:block;color:var(--muted);font-size:.9rem}.audit-findings li{margin:.55rem 0}.audit-header{overflow-wrap:anywhere}summary{cursor:pointer;padding:.4rem 0;font-weight:650}#status{min-height:1.5em}#status.error{color:#8b2320}
+.mode{margin-bottom:.75rem}.mode select{padding:.35rem .55rem;max-width:100%}.audit-line{display:block;color:var(--muted);font-size:.9rem}.audit-findings li{margin:.55rem 0}.audit-header{overflow-wrap:anywhere}.lab-shot{max-width:min(100%,400px);height:auto;display:block;margin:1rem 0;border:1px solid var(--line)}.deeper-select{max-width:100%;padding:.35rem .55rem}.inline-check input{margin-right:.45rem}.inline-check label{font-weight:400}.helper-links a{display:inline-block;margin-right:.8rem}summary{cursor:pointer;padding:.4rem 0;font-weight:650}#status{min-height:1.5em}#status.error{color:#8b2320}
 </style>
 <main>
 <header>
@@ -67,7 +67,24 @@ textarea{display:block;width:100%;min-height:12rem;resize:vertical;margin:0 0 .6
 <h2 id="audit-pages-title">Sampled pages</h2>
 <ul id="audit-pages" class="audit-findings"></ul>
 <p id="audit-discovery" class="muted"></p>
-<p class="muted">This is an HTTPS and page-reachability audit. It does not render mobile layouts, test form delivery, grade speed, or audit accessibility.</p>
+<p class="muted">The automatic audit reads HTML and headers. It cannot verify search indexing, form delivery, or accessibility compliance.</p>
+</section>
+<section id="deeper-audit" aria-labelledby="deep-title" hidden>
+<h2 id="deep-title">Mobile, speed, and accessibility</h2>
+<label for="deeper-page">Page to review</label>
+<select id="deeper-page" class="deeper-select"></select>
+<p class="helper-links"><a id="open-mobile" target="_blank" rel="noopener noreferrer">Open page</a><a id="open-psi" target="_blank" rel="noopener noreferrer">Open PageSpeed Insights</a></p>
+<details id="mobile-review" class="inline-check">
+<summary>Manual phone check</summary>
+<label><input type="checkbox">The layout fits the screen without horizontal scrolling.</label>
+<label><input type="checkbox">The menu opens and closes, and its links are usable.</label>
+<label><input type="checkbox">The main contact or booking action is easy to reach.</label>
+<label><input type="checkbox">The form is visible and fields are labeled. Do not submit.</label>
+</details>
+<label for="lighthouse-file">Import a mobile Lighthouse JSON report</label>
+<input type="file" id="lighthouse-file" accept=".json,application/json">
+<p class="muted">In Chrome DevTools, run Lighthouse in Mobile mode and export the report as JSON. The file is read in this tab only. The PageSpeed link opens Google with the selected public URL.</p>
+<div id="lighthouse-result" role="status" aria-live="polite"></div>
 </section>
 </div>
 <section aria-labelledby="note-title">
@@ -91,7 +108,7 @@ const add = (parent, tag, text, className) => {
 $('mode').addEventListener('change', () => {
   const full = $('mode').value === 'full';
   $('mode-help').textContent = full
-    ? 'Samples up to 10 pages from the site’s links and sitemap. Checks HTTPS, redirects, and page availability.'
+    ? 'Samples up to 10 pages from the site’s links and sitemap. Checks HTTPS, page availability, and common search and accessibility signals.'
     : 'One page at a time. Checks up to 12 links from the page.';
   $('run').textContent = full ? 'Run audit' : 'Run check';
 });
@@ -117,9 +134,13 @@ function showAudit(data) {
     const li=document.createElement('li');
     add(li, 'strong', row.state+(row.status?' · HTTP '+row.status:''));
     add(li, 'span', row.url+(row.final&&row.final!==row.url?' → '+row.final:''), 'audit-line');
+    if (row.title) add(li,'span','Page title: '+row.title,'audit-line');
+    if (row.viewport) add(li,'span','Mobile viewport declared in HTML.','audit-line');
+    if (row.canonical?.length) add(li,'span','Declared canonical: '+row.canonical.join(' · '),'audit-line');
     if (row.contactForm) add(li,'span','Contact form detected. Submission was not tested.','audit-line');
     $('audit-pages').append(li);
   }
+  document.dispatchEvent(new CustomEvent('checkup-audit-pages',{detail:{pages:data.pages}}));
   $('audit-discovery').textContent = 'Sitemap: '+data.sitemap+'.'+(data.remaining?' '+data.remaining+' discovered URL(s) not sampled.':'');
 }
 $('form').addEventListener('submit', async event => {
@@ -180,4 +201,5 @@ $('copy').addEventListener('click', async () => {
   }
 });
 </script>
+<script type="module" src="/lighthouse.mjs"></script>
 </html>

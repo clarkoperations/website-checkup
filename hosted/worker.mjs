@@ -1,4 +1,5 @@
 import HTML from './html.mjs';
+import LIGHTHOUSE from './lighthouse-script.mjs';
 import {fullAudit} from './full-audit.mjs';
 
 const MAX_BODY = 750000, MAX_LINKS = 12;
@@ -97,7 +98,7 @@ async function fetchPage(start, dnsCache, ownHost, body=false, {httpsOnly=false}
       if(httpsOnly&&u.protocol!=='https:')throw Object.assign(Error('HTTPS redirects to HTTP'),{code:'https-downgrade'});
       continue;
     }
-    if(body&&res.ok)return {status:res.status,url:u,html:await limitedHTML(res,body==='xml')};
+    if(body&&res.ok)return {status:res.status,url:u,html:await limitedHTML(res,body==='xml'),robotsHeader:res.headers.get('X-Robots-Tag')||''};
     await res.body?.cancel();
     return {status:res.status,url:u};
   }
@@ -126,7 +127,7 @@ export function contactText(html='') {
 
 function hasContactText(markers={}){return !!(markers.email||markers.phone||markers.protectedEmail);}
 
-async function parse(html) {
+async function parse(html, {extended=false}={}) {
   const links=[], top=new Set(), ids=new Set(); let current, hasForm=false;
   const nav={element(e){const href=e.getAttribute('href');if(href)top.add(href.trim());}};
   const rewriter=new HTMLRewriter().on('header a',nav).on('nav a',nav).on('a',{
@@ -145,8 +146,24 @@ async function parse(html) {
       const src=e.getAttribute('src')||'';
       if(/(?:hsforms\.(?:com|net)|\/embed\/forms\/|docs\.google\.com\/forms\/)/i.test(src))hasForm=true;
     }});
+  const seo={title:'',description:'',canonical:[],robots:[],viewport:'',lang:'',imagesMissingAlt:0};
+  if(extended){
+    rewriter.on('html',{element(e){seo.lang=(e.getAttribute('lang')||'').slice(0,50).trim();}})
+      .on('head title',{text(t){if(seo.title.length<400)seo.title+=t.text.slice(0,400);}})
+      .on('head meta[name]',{element(e){
+        const name=(e.getAttribute('name')||'').toLowerCase().trim(),content=(e.getAttribute('content')||'').slice(0,1000);
+        if(name==='description'&&!seo.description)seo.description=content;
+        if(name==='viewport'&&!seo.viewport)seo.viewport=content.trim().slice(0,200);
+        if((name==='robots'||name==='googlebot')&&seo.robots.length<20)seo.robots.push({name,content});
+      }})
+      .on('head link[rel]',{element(e){
+        const href=(e.getAttribute('href')||'').trim().slice(0,1000);
+        if(href&&seo.canonical.length<8&&/\bcanonical\b/i.test(e.getAttribute('rel')||''))seo.canonical.push(href);
+      }})
+      .on('img:not([alt])',{element(){seo.imagesMissingAlt++;}});
+  }
   await rewriter.transform(new Response(html,{headers:{'Content-Type':'text/html; charset=utf-8'}})).arrayBuffer();
-  return {links,top,hasForm,ids,markers:contactText(html)};
+  return {links,top,hasForm,ids,markers:contactText(html),...(extended?{seo}:{})};
 }
 
 export function chooseNext({primary, contactCheck, profile, broken, unclear, external, direct, landingForm=false}) {
@@ -265,7 +282,8 @@ export default { async fetch(request, env) {
   const verification=!!env.CHECKUP_SELF_TEST_KEY && verificationKey===env.CHECKUP_SELF_TEST_KEY &&
     request.method==='POST' && url.pathname==='/check';
   if(!identity&&!verification) return json({error:'Sign in to ChatGPT to use this private checkup.'},401);
-  if(request.method==='GET'&&url.pathname==='/')return new Response(HTML,{headers:{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store','Referrer-Policy':'no-referrer','X-Content-Type-Options':'nosniff','Content-Security-Policy':"default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'; base-uri 'none'; form-action 'self'"}});
+  if(request.method==='GET'&&url.pathname==='/lighthouse.mjs')return new Response(LIGHTHOUSE,{headers:{'Content-Type':'text/javascript; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'}});
+  if(request.method==='GET'&&url.pathname==='/')return new Response(HTML,{headers:{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store','Referrer-Policy':'no-referrer','X-Content-Type-Options':'nosniff','Content-Security-Policy':"default-src 'none'; style-src 'unsafe-inline'; script-src 'self' 'unsafe-inline'; img-src data:; connect-src 'self'; base-uri 'none'; form-action 'self'"}});
   if(request.method!=='POST'||url.pathname!=='/check')return json({error:'Not found.'},404);
   if(request.headers.get('Origin')!==url.origin || !request.headers.get('Content-Type')?.toLowerCase().startsWith('application/json'))return json({error:'Start the check from the signed-in tool page.'},403);
   let start,mode;

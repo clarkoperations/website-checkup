@@ -187,3 +187,58 @@ test('sample one same-site page sitemap from a sitemap index',async()=>{
   assert.deepEqual(visited.map(x=>new URL(x).pathname),['/','/sitemap.xml','/pages.xml','/services/']);
   assert.equal(r.checked,2);
 });
+
+test('deep HTML checks distinguish verified markup from manual review',async()=>{
+  const {pageEvidence,robotsNoindex}=await import('./dist/server/page-evidence.mjs');
+  assert.equal(robotsNoindex([],'otherbot: noindex, nofollow'),false);
+  assert.equal(robotsNoindex([],'googlebot: noindex, follow'),true);
+  assert.equal(robotsNoindex([],'unavailable_after: Wed, 25 Jun 2026 00:00:00 GMT'),false);
+  assert.equal(robotsNoindex([{name:'robots',content:'index, follow'}]),false);
+  const parsed={seo:{title:'',description:'',robots:[{name:'googlebot',content:'noindex'}],viewport:'',lang:'en',canonical:['/','/about','javascript:alert(1)'],imagesMissingAlt:2}};
+  const data=pageEvidence(parsed,'https://example.org/');
+  assert.deepEqual(data.canonical,['https://example.org/','https://example.org/about']);
+  assert.deepEqual(data.findings.filter(x=>x.state==='verified').map(x=>x.title),['Page explicitly asks not to be indexed','No page title in the HTML','Conflicting canonical links']);
+  assert.equal(data.findings.filter(x=>x.state==='manual').length,3);
+});
+test('deep findings retain page evidence and duplicate titles are not treated as confirmed defects',async()=>{
+  const {fullAudit}=await import('./dist/server/full-audit.mjs');
+  const net=async url=>({url,status:url.pathname==='/sitemap.xml'?404:200,html:url.pathname,robotsHeader:url.pathname==='/services'?'noindex':''});
+  const parse=async (html,options)=>{
+    assert.equal(options.extended,true);
+    return {links:html==='/'?[{href:'/services',text:'Services'}]:[],top:new Set(),seo:{
+      title:'Same title',description:'A description',robots:[],viewport:'width=device-width',lang:'en',canonical:[],imagesMissingAlt:0
+    }};
+  };
+  const r=await fullAudit(new URL('https://example.org/'),'tool.example.net',{net,publicURL,parse});
+  assert.equal(r.priorities[0].url,'https://example.org/services');
+  assert.match(r.note,/asks not to be indexed/);
+  assert.match(r.manual[0].title,/same title/);
+});
+test('Lighthouse import separates visitor metrics and lab results, and rejects stale-page reports',async()=>{
+  const {readLighthouse}=await import('./dist/server/lighthouse.mjs');
+  const url='https://example.org/', lhr={
+    requestedUrl:url,finalDisplayedUrl:url,configSettings:{formFactor:'mobile'},
+    categories:{performance:{score:.91}},audits:{
+      'largest-contentful-paint':{numericValue:1234},
+      label:{score:0,scoreDisplayMode:'binary'},
+      'image-alt':{score:0,scoreDisplayMode:'notApplicable'},
+      'final-screenshot':{details:{data:'data:image/svg+xml;base64,AAAA'}}
+    }
+  };
+  const d=readLighthouse({lighthouseResult:lhr,loadingExperience:{id:url,metrics:{INTERACTION_TO_NEXT_PAINT:{percentile:152}}}},url);
+  assert.equal(d.performance,91);
+  assert.deepEqual(d.metrics,[['Largest Contentful Paint',1.23,'s']]);
+  assert.deepEqual(d.field,[['Interaction to Next Paint',152,'ms']]);
+  assert.deepEqual(d.findings,['Form fields without accessible names']);
+  assert.equal(d.screenshot,null);
+  assert.throws(()=>readLighthouse(lhr,url+'other'),/different page/);
+  assert.throws(()=>readLighthouse({...lhr,configSettings:{formFactor:'desktop'}},url),/Mobile mode/);
+  assert.throws(()=>readLighthouse({...lhr,finalDisplayedUrl:'https://different.example.org/'},url),/different site/);
+});
+test('Lighthouse import script is delivered only within the private app',async()=>{
+  const url='https://private-tool.example.org/lighthouse.mjs';
+  assert.equal((await worker.fetch(new Request(url),{})).status,401);
+  const r=await worker.fetch(new Request(url,{headers:{'oai-authenticated-user-id':'owner'}}),{});
+  assert.equal(r.status,200);assert.match(r.headers.get('content-type'),/javascript/);
+  assert.match(await r.text(),/export function readLighthouse/);
+});

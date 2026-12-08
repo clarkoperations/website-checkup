@@ -18,4 +18,12 @@ The service allows one check every eight seconds and up to 30 checks per UTC day
 
 ## Full Audit
 
-Select **Full audit** to sample the entered page, homepage, and representative same-site links, up to 10 HTML pages. It prioritizes service, booking, and contact links, uses `/sitemap.xml` when available, and reads at most one child from a sitemap index. The audit lists the URLs it checked, ranks up to three verified findings, separates inconclusive responses, and generates a copyable note. It checks HTTPS first, does not follow downgrades to HTTP or redirects outside the submitted site, and distinguishes explicit certificate or proxy TLS errors from generic connection failures. It does not independently inspect the certificate chain, render pages, test performance or accessibility, check indexing, or submit forms.
+Select **Full audit** to sample the entered page, homepage, and representative same-site links, up to 10 HTML pages. It prioritizes service, booking, and contact links, uses `/sitemap.xml` when available, and reads at most one child from a sitemap index. The audit lists the URLs it checked, ranks up to three verified findings, separates inconclusive responses, and generates a copyable note. It checks HTTPS first, does not follow downgrades to HTTP or redirects outside the submitted site, and distinguishes explicit certificate or proxy TLS errors from generic connection failures. It does not independently inspect the certificate chain, run a browser automatically, verify search indexing, or submit forms.
+
+### Search and accessibility evidence
+
+Full Audit checks titles, descriptions, explicit noindex directives, canonical links, viewport metadata, language, and missing image alt attributes on sampled HTML. Evidence comes from the checked HTML and response headers; inconclusive observations go under manual review.
+
+### Mobile review and performance
+
+Select a sampled page, open it on a phone using the manual checklist, or open PageSpeed Insights with that public URL. Export a Mobile Lighthouse report as JSON in Chrome DevTools and import it to review lab measurements, selected accessibility findings, and the mobile screenshot when available. Matching page-level visitor data is shown separately if included. The file is read locally, not uploaded or retained. The app does not provision or use a PageSpeed API key or click a prospect's menu or forms.

@@ -1,5 +1,11 @@
 # Changelog
 
+## v0.3.1 · 2026-12-08
+
+- Add search and accessibility markup checks to Full Audit, with evidence tied to specific pages.
+- Add a mobile review checklist and PageSpeed Insights shortcut for sampled pages.
+- Import mobile Lighthouse JSON locally and separate lab measurements from matching field data; show selected findings and screenshots when present.
+
 ## v0.3.0 · 2026-12-08
 
 - Add a separate Full Audit mode that samples up to 10 pages from same-site links and a sitemap.
