@@ -1,2 +1,25 @@
-# website-checkup
-A local website checkup tool that turns public-page findings into a copyable HubSpot note.
+# Clark Operations Website Checkup
+
+A private first-pass tool for turning one public site URL into a factual, editable HubSpot note. This project does not change your WordPress site and does not connect to HubSpot or send outreach.
+
+## Run on a Mac
+
+1. Unzip the folder. In Terminal, use `cd` followed by the folder path (you can type `cd ` and drag the folder into Terminal).
+2. Run `python3 checkup.py` (requires Python 3.10+; no packages or API keys).
+3. Open **http://127.0.0.1:8765**. Paste a URL and choose **Run check**.
+4. Open the prospect’s contact path on your phone, confirm any flagged link, then review and copy the note into HubSpot. Press Control+C in Terminal to stop the app.
+
+Command line: `python3 checkup.py clarkoperations.com`
+
+Tests: `python3 -m unittest -v`
+
+## What this checks
+
+- Contact or consultation links in the landing page HTML, with a hint if found in header/navigation markup.
+- Clickable phone and email links. It does not validate phone numbers, email delivery, or forms.
+- Up to 12 distinct same-site page links from the landing page, prioritizing contact and navigation links. Actual HTTP 404/410 responses count as broken; other errors and timeouts need manual review. It does not inspect every page or detect soft 404s.
+- An editable note that distinguishes results from a suggested next step. No quality score and no automatic pitch.
+
+The tool does not render JavaScript or judge the real mobile layout. It skips query-string URLs, common account/checkout routes, downloads and off-site links. The local web page listens only on loopback and rejects other origins. Fetches resolve and check public IPs on each redirect and send no cookies or credentials. Inputs and reports aren’t saved by the tool; websites still see routine web requests from your connection. Do not deploy this local-only app to public hosting as-is.
+
+This public repository contains only source and tests. Keep prospect lists, notes, and credentials out of GitHub.
