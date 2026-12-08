@@ -4,7 +4,7 @@ A first-pass tool for turning one public page URL into a factual, editable HubSp
 
 - **Hosted edition:** see [hosted setup, current behavior, and limits](hosted/).
 - **Mac edition:** follow the steps below. The local edition uses the original simpler recommendation logic.
-- **Hosted version:** [0.3.1](VERSION). The hosted app includes a separate Full Audit mode for sampled HTTPS, redirects, availability, and basic search and accessibility evidence, plus a local mobile Lighthouse import.
+- **Hosted version:** [0.3.2](VERSION). The hosted app includes a separate Full Audit mode for sampled HTTPS, redirects, availability, and basic search and accessibility evidence, plus a default offline Lighthouse report import that does not consume live checks.
 - **Version history:** see [CHANGELOG.md](CHANGELOG.md).
 
 ## Run on a Mac

@@ -1,5 +1,11 @@
 # Changelog
 
+## v0.3.2 · 2026-12-08
+
+- Make browser-local Lighthouse import the default, with no live URL check required.
+- Accept Mobile and Desktop reports and produce a copyable HubSpot note from imported evidence.
+- Keep rate-limited Quick Check and Full Audit under optional live URL checks.
+
 ## v0.3.1 · 2026-12-08
 
 - Add search and accessibility markup checks to Full Audit, with evidence tied to specific pages.

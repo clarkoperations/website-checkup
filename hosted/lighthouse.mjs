@@ -1,17 +1,19 @@
 const number=(v,scale=1,digits=2)=>typeof v==='number'&&Number.isFinite(v)&&v>=0?Number((v/scale).toFixed(digits)):null;
-const labels={label:'Form fields without accessible names','button-name':'Buttons without accessible names','link-name':'Links without accessible names','image-alt':'Images without alternative text','color-contrast':'Text contrast needs review','html-has-lang':'Page language missing',viewport:'Mobile viewport needs review','content-width':'Content may extend past the viewport','target-size':'Some tap targets may be too small'};
+const labels={label:'Form fields without accessible names','button-name':'Buttons without accessible names','link-name':'Links without accessible names','image-alt':'Images without alternative text','color-contrast':'Text contrast needs review','html-has-lang':'Page language missing',viewport:'Mobile viewport needs review','content-width':'Content may extend past the viewport','target-size':'Some tap targets may be too small','document-title':'Lighthouse found no document title','meta-description':'Lighthouse found no meta description','is-crawlable':'Lighthouse found a search crawl restriction','canonical':'Lighthouse flagged the canonical URL'};
 function asURL(s){try{const u=new URL(s);return ['https:','http:'].includes(u.protocol)&&!u.username&&!u.password?u:null;}catch{return null;}}
 const route=u=>u.origin+(u.pathname.replace(/\/+$/,'')||'/')+u.search;
 const host=u=>u.hostname.replace(/^www\./,'');
-export function readLighthouse(report,expected){
+export function readLighthouse(report,expected=null){
   const target=asURL(expected), result=report?.lighthouseResult||report;
-  if(!target||!result?.audits||!result?.configSettings)throw Error('Choose a Lighthouse or PageSpeed Insights JSON report.');
+  if(!result?.audits||!result?.configSettings)throw Error('Choose a Lighthouse or PageSpeed Insights JSON report.');
   if(result.runtimeError)throw Error('The imported report did not finish its browser test.');
-  if((result.configSettings.formFactor||result.configSettings.emulatedFormFactor)!=='mobile')throw Error('Run Lighthouse in Mobile mode, then import its JSON report.');
+  const device=result.configSettings.formFactor||result.configSettings.emulatedFormFactor;
+  if(!['mobile','desktop'].includes(device))throw Error('Choose a Lighthouse report generated in Mobile or Desktop mode.');
   const urls=[result.requestedUrl,result.mainDocumentUrl,result.finalDisplayedUrl,result.finalUrl].map(asURL).filter(Boolean);
-  if(!urls.some(u=>route(u)===route(target)))throw Error('This report is for a different page. Select that page or use a matching report.');
+  if(!urls.length)throw Error('This Lighthouse report does not include a valid page URL.');
+  if(expected&&(!target||!urls.some(u=>route(u)===route(target))))throw Error('This report is for a different page. Select that page or use a matching report.');
   const final=asURL(result.finalDisplayedUrl||result.finalUrl||result.mainDocumentUrl);
-  if(final&&host(final)!==host(target))throw Error('The browser report ended on a different site.');
+  if(target&&final&&host(final)!==host(target))throw Error('The browser report ended on a different site.');
   const scores=result.categories||{}, audits=result.audits;
   const performance=number(scores.performance?.score,0.01,0);
   const metrics=[
@@ -23,7 +25,8 @@ export function readLighthouse(report,expected){
     const a=audits[id];return typeof a?.score==='number'&&a.score<1&&!['notApplicable','manual','informative','error'].includes(a.scoreDisplayMode);
   }).map(([,label])=>label);
   const experience=report?.loadingExperience, fieldPage=asURL(experience?.id);
-  const fm=fieldPage&&route(fieldPage)===route(target)?experience.metrics:null;
+  const checked=final||urls[0];
+  const fm=fieldPage&&route(fieldPage)===route(checked)?experience.metrics:null;
   const field=fm?[
     ['Largest Contentful Paint',number(fm.LARGEST_CONTENTFUL_PAINT_MS?.percentile,1000),'s'],
     ['Interaction to Next Paint',number(fm.INTERACTION_TO_NEXT_PAINT?.percentile,1,0),'ms'],
@@ -32,7 +35,21 @@ export function readLighthouse(report,expected){
   const raw=audits['final-screenshot']?.details?.data;
   const screenshot=typeof raw==='string'&&raw.length<=2400000&&/^data:image\/(?:jpeg|png|webp);base64,[a-z\d+/]+={0,2}$/i.test(raw)?raw:null;
   const timestamp=typeof result.fetchTime==='string'?Date.parse(result.fetchTime):NaN;
-  return {performance,metrics,findings,field,screenshot,capturedAt:Number.isFinite(timestamp)?new Date(timestamp).toISOString():null};
+  const page=checked.origin+checked.pathname;
+  return {page,device,performance,metrics,findings,field,screenshot,capturedAt:Number.isFinite(timestamp)?new Date(timestamp).toISOString():null};
+}
+
+export function lighthouseNote(data){
+  const format=m=>m[0]+': '+m[1]+(m[2]?' '+m[2]:'');
+  return [
+    'Website review: '+data.page,
+    'Source: imported Lighthouse '+data.device+' report'+(data.capturedAt?' captured '+data.capturedAt.slice(0,10):'')+'. No live verification performed in the checker.',
+    ...(data.performance==null?[]:['Lab performance score: '+data.performance+'/100.']),
+    ...(data.metrics.length?['Lab metrics: '+data.metrics.map(format).join('; ')+'.']:[]),
+    ...(data.field.length?['Page-level visitor metrics (75th percentile): '+data.field.map(format).join('; ')+'.']:[]),
+    ...(data.findings.length?['Review before suggesting a change:',...data.findings.slice(0,3).map(x=>'- '+x)]:['No priority issues in the imported checks summarized here.']),
+    'Menu behavior, links, form delivery, and accessibility compliance were not verified here.'
+  ].join('\n');
 }
 
 if(typeof document!=='undefined'){
@@ -41,7 +58,7 @@ if(typeof document!=='undefined'){
   const psi=el('open-psi'), visit=el('open-mobile');
   let generation=0;
   function current(){
-    generation++;output.replaceChildren();file.value='';
+
     const u=asURL(select.value);
     for(const a of [psi,visit])a.hidden=!u;
     if(u){visit.href=u.href;const target=new URL('https://pagespeed.web.dev/analysis');target.searchParams.set('url',u.href);psi.href=target.href;}
@@ -57,15 +74,21 @@ if(typeof document!=='undefined'){
     el('deeper-audit').hidden=!select.options.length;current();
   });
   select.addEventListener('change',current);
+  const note=el('offline-note'), noteSection=el('offline-note-section'), copied=el('offline-copied');
+  el('offline-copy').addEventListener('click',async()=>{
+    try{await navigator.clipboard.writeText(note.value);copied.textContent='Copied.';}
+    catch{note.focus();note.select();copied.textContent='Note selected. Copy it manually.';}
+  });
   file.addEventListener('change',async()=>{
-    const selected=file.files[0], expected=select.value, run=++generation;
+    const selected=file.files[0], run=++generation;
     if(!selected)return;
-    output.replaceChildren();
+    output.replaceChildren();noteSection.hidden=true;note.value='';copied.textContent='';
     try{
       if(selected.size>12*1024*1024)throw Error('Choose a JSON report under 12 MB.');
-      const data=readLighthouse(JSON.parse(await selected.text()),expected);
+      const data=readLighthouse(JSON.parse(await selected.text()));
       if(run!==generation)return;
-      show(output,'h3','Imported mobile browser results');
+      show(output,'h3',data.device==='mobile'?'Imported mobile results':'Imported desktop results');
+      show(output,'p',data.page);
       if(data.capturedAt)show(output,'p','Captured '+new Date(data.capturedAt).toLocaleString()+'.');
       if(data.performance!=null)show(output,'p','Lighthouse lab performance: '+data.performance+'/100.');
       function list(title,entries){
@@ -76,11 +99,12 @@ if(typeof document!=='undefined'){
       list('Simulated performance measurements',data.metrics);
       list('Measured visitor experience (75th percentile)',data.field);
       if(!data.field.length)show(output,'p','No page-level visitor data in this report.');
-      list('Automated mobile and accessibility findings to verify',data.findings);
+      list('Automated findings to verify',data.findings);
       if(data.screenshot){
-        const img=document.createElement('img');img.alt='Mobile screenshot from the imported report';img.src=data.screenshot;img.className='lab-shot';output.append(img);
+        const img=document.createElement('img');img.alt='Screenshot from the imported report';img.src=data.screenshot;img.className='lab-shot';output.append(img);
       }
       show(output,'p','The browser report does not prove accessibility compliance or test menu and form interactions.');
+      note.value=lighthouseNote(data);noteSection.hidden=false;
     }catch(e){if(run===generation)show(output,'p',e instanceof SyntaxError?'This file is not valid JSON.':e.message);}
   });
 }

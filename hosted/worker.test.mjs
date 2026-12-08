@@ -232,7 +232,7 @@ test('Lighthouse import separates visitor metrics and lab results, and rejects s
   assert.deepEqual(d.findings,['Form fields without accessible names']);
   assert.equal(d.screenshot,null);
   assert.throws(()=>readLighthouse(lhr,url+'other'),/different page/);
-  assert.throws(()=>readLighthouse({...lhr,configSettings:{formFactor:'desktop'}},url),/Mobile mode/);
+  assert.equal(readLighthouse({...lhr,configSettings:{formFactor:'desktop'}},url).device,'desktop');
   assert.throws(()=>readLighthouse({...lhr,finalDisplayedUrl:'https://different.example.org/'},url),/different site/);
 });
 test('Lighthouse import script is delivered only within the private app',async()=>{
@@ -241,4 +241,27 @@ test('Lighthouse import script is delivered only within the private app',async()
   const r=await worker.fetch(new Request(url,{headers:{'oai-authenticated-user-id':'owner'}}),{});
   assert.equal(r.status,200);assert.match(r.headers.get('content-type'),/javascript/);
   assert.match(await r.text(),/export function readLighthouse/);
+});
+
+test('default Lighthouse import works without a site URL or any live request',async t=>{
+  const nodes=new Map();
+  function make(id){return {id,children:[],events:{},hidden:true,textContent:'',value:'',files:[],append(x){this.children.push(x);},replaceChildren(){this.children=[];},addEventListener(k,f){this.events[k]=f;}};}
+  const get=id=>{if(!nodes.has(id))nodes.set(id,make(id));return nodes.get(id);};
+  t.mock.method(globalThis,'fetch',async()=>{assert.fail('Lighthouse import must never fetch');});
+  globalThis.document={getElementById:get,createElement:make,addEventListener(){}};
+  try{
+    await import('./dist/server/lighthouse.mjs?local-flow-test');
+    const lhr={requestedUrl:'https://example.org/?secret=hidden',finalDisplayedUrl:'https://example.org/?secret=hidden',configSettings:{formFactor:'desktop'},audits:{label:{score:0,scoreDisplayMode:'binary'}}};
+    const file=get('lighthouse-file');file.files=[{size:400,text:async()=>JSON.stringify(lhr)}];
+    await file.events.change();
+    assert.equal(get('offline-note-section').hidden,false);
+    assert.match(get('offline-note').value,/https:\/\/example.org\//);
+    assert.match(get('offline-note').value,/desktop report/);
+    assert.match(get('offline-note').value,/Form fields without accessible names/);
+    assert.doesNotMatch(get('offline-note').value,/secret/);
+    const home=await worker.fetch(new Request('https://private-tool.example.org/',{headers:{'oai-authenticated-user-id':'owner'}}),{});
+    const html=await home.text();
+    assert.ok(html.indexOf('id="lighthouse-file"')<html.indexOf('id="live-tools"'));
+    assert.match(html,/<details id="live-tools">/);
+  }finally{delete globalThis.document;}
 });
