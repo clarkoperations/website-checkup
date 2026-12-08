@@ -121,3 +121,69 @@ test('a homepage form does not hide a broken primary contact link',async()=>{
   assert.equal(report.landingForm,true);
   assert.equal(report.recommendation.kind,'broken-contact');
 });
+
+test('full audit samples representative pages, bounds coverage, and separates evidence',async()=>{
+  const {fullAudit}=await import('./dist/server/full-audit.mjs');
+  const visited=[];
+  const net=async (url,_dns,_own,body,opts)=>{
+    visited.push(url.href);assert.equal(opts.httpsOnly,true);
+    if(url.pathname==='/sitemap.xml'){assert.equal(body,'xml');return {url,status:200,html:'<urlset><url><loc>https://example.org/booking</loc></url><url><loc>https://outside.example.com/elsewhere</loc></url></urlset>'};}
+    return {url,status:{'/contact':404,'/booking':403}[url.pathname]??200,html:url.pathname};
+  };
+  const parse=async html=>({links:html==='/'?[
+    {href:'/contact',text:'Contact'},{href:'/services',text:'Services'},{href:'/logout',text:'Skip'},
+    {href:'https://outside.example.com/about',text:'About'},
+    ...Array.from({length:14},(_,i)=>({href:'/article-'+i,text:'Article'}))]:[],top:new Set(['/contact','/services']),hasForm:html==='/'});
+  const r=await fullAudit(new URL('https://example.org/'),'tool.example.net',{net,parse,publicURL});
+  assert.equal(r.pages.length,10);assert.ok(r.remaining>0);
+  assert.deepEqual(visited.slice(0,5).map(x=>new URL(x).pathname),['/','/sitemap.xml','/contact','/services','/booking']);
+  assert.ok(visited.every(x=>new URL(x).hostname==='example.org'&&!x.endsWith('/logout')));
+  assert.equal(r.pages[0].contactForm,true);
+  assert.equal(r.priorities[0].url,'https://example.org/contact');
+  assert.match(r.priorities[0].evidence,/HTTP 404/);
+  assert.equal(r.manual[0].url,'https://example.org/booking');
+  assert.match(r.note,/manual check/);
+});
+test('full audit distinguishes explicit TLS diagnostics from a generic failed fetch',async()=>{
+  const {auditFailure,fullAudit}=await import('./dist/server/full-audit.mjs');
+  assert.equal(auditFailure(Error('Website fetch: Error ERR_TLS_CERT_ALTNAME_INVALID')).state,'verified');
+  assert.equal(auditFailure(Error('Website fetch: TypeError fetch failed')).state,'manual');
+  const r=await fullAudit(new URL('http://example.org/'),'tool.example.net',{
+    publicURL,parse:async()=>{assert.fail('unreachable markup was parsed');},net:async url=>{
+      assert.equal(url.protocol,'https:');return {url,status:526};
+    }});
+  assert.equal(r.checked,0);assert.equal(r.pages.length,1);
+  assert.match(r.priorities[0].title,/invalid SSL certificate/);
+  assert.match(r.note,/Contact paths and links were not assessed/);
+});
+test('full audit is available through the private check endpoint',async t=>{
+  const host='https://private-tool.example.org';
+  t.mock.method(globalThis,'fetch',async raw=>{
+    const url=new URL(raw);
+    if(url.hostname==='cloudflare-dns.com')return Response.json({Status:0,Answer:url.searchParams.get('type')==='A'?[{type:1,data:'93.184.216.34'}]:[]});
+    assert.equal(url.hostname,'example.org');
+    return new Response('',{status:526});
+  });
+  const env={LIMITS:{prepare:()=>({bind:()=>({run:async()=>({meta:{changes:1}})})})}};
+  const request=new Request(host+'/check',{method:'POST',headers:{'oai-authenticated-user-id':'owner',Origin:host,'Content-Type':'application/json'},body:JSON.stringify({url:'example.org',mode:'full'})});
+  const response=await worker.fetch(request,env);
+  assert.equal(response.status,200);
+  assert.match((await response.json()).priorities[0].evidence,/HTTP 526/);
+  const home=await worker.fetch(new Request(host,{headers:{'oai-authenticated-user-id':'owner'}}),{});
+  const html=await home.text();assert.match(html,/<option value="full">Full audit<\/option>/);
+  assert.match(html,/id="audit-manual"/);
+});
+test('sample one same-site page sitemap from a sitemap index',async()=>{
+  const {fullAudit}=await import('./dist/server/full-audit.mjs');
+  const visited=[];
+  const net=async url=>{
+    visited.push(url.href);
+    return {url,status:200,html:({
+      '/sitemap.xml':'<sitemapindex><sitemap><loc>https://outside.example.com/pages.xml</loc></sitemap><sitemap><loc>https://example.org/posts.xml</loc></sitemap><sitemap><loc>https://example.org/pages.xml</loc></sitemap></sitemapindex>',
+      '/pages.xml':'<urlset><url><loc>https://example.org/services/</loc></url></urlset>'
+    })[url.pathname]||''};
+  };
+  const r=await fullAudit(new URL('https://example.org/'),'tool.example.net',{net,publicURL,parse:async()=>({links:[],top:new Set()})});
+  assert.deepEqual(visited.map(x=>new URL(x).pathname),['/','/sitemap.xml','/pages.xml','/services/']);
+  assert.equal(r.checked,2);
+});

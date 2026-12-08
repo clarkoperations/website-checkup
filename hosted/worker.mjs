@@ -1,4 +1,5 @@
 import HTML from './html.mjs';
+import {fullAudit} from './full-audit.mjs';
 
 const MAX_BODY = 750000, MAX_LINKS = 12;
 const ACTION = /\/(?:wp-admin|wp-login\.php|wp-json|cart|checkout|my-account|logout|sign-out|unsubscribe|delete|remove)(?:\/|$)/i;
@@ -64,8 +65,9 @@ async function resolvePublic(host, dnsCache, signal) {
   return dnsCache.get(host);
 }
 
-async function limitedHTML(res) {
-  if(!/^(text\/html|application\/xhtml\+xml)(?:\s*;|\s*$)/i.test(res.headers.get('Content-Type')||'')) {
+async function limitedHTML(res, xml=false) {
+  const type=res.headers.get('Content-Type')||'';
+  if(!(xml?/^(?:application|text)\/xml(?:\s*;|\s*$)/i.test(type):/^(text\/html|application\/xhtml\+xml)(?:\s*;|\s*$)/i.test(type))) {
     await res.body?.cancel();
     throw Error('The URL did not return an HTML page.');
   }
@@ -76,24 +78,26 @@ async function limitedHTML(res) {
       const {done,value}=await reader.read();
       if(done) break;
       size+=value.length;
-      if(size>MAX_BODY){await reader.cancel();throw Error('This page is larger than the checkup can read.');}
+      if(size>(xml?200000:MAX_BODY)){await reader.cancel();throw Error('This page is larger than the checkup can read.');}
       text+=decoder.decode(value,{stream:true});
     }
     return text+decoder.decode();
   } finally { reader.releaseLock(); }
 }
 
-async function fetchPage(start, dnsCache, ownHost, body=false) {
+async function fetchPage(start, dnsCache, ownHost, body=false, {httpsOnly=false}={}) {
   let u=start;
   const scope=SITE_HOST(u), signal=AbortSignal.timeout(7000);
   for(let step=0;step<4;step++){
     if(SITE_HOST(u)!==scope || SITE_HOST(u)===ownHost) throw Error('This redirect leaves the website being checked.');
     try{await resolvePublic(u.hostname,dnsCache,signal);}catch(e){throw Error('DNS: '+e.name+' '+e.message);}
-    let res;try{res=await fetch(u,{redirect:'manual',signal,headers:{Accept:'text/html,application/xhtml+xml,*/*;q=0.2','User-Agent':'ClarkOperations-WebsiteCheckup/1.0'}});}catch(e){throw Error('Website fetch: '+e.name+' '+e.message);}
+    let res;try{res=await fetch(u,{redirect:'manual',signal,headers:{Accept:'text/html,application/xhtml+xml,*/*;q=0.2','User-Agent':'ClarkOperations-WebsiteCheckup/1.0'}});}catch(e){throw Error('Website fetch: '+e.name+' '+e.message+' '+(e.code||e.cause?.code||''));}
     if([301,302,303,307,308].includes(res.status)&&res.headers.has('Location')){
-      await res.body?.cancel(); u=publicURL(res.headers.get('Location'),u); continue;
+      await res.body?.cancel(); u=publicURL(res.headers.get('Location'),u);
+      if(httpsOnly&&u.protocol!=='https:')throw Object.assign(Error('HTTPS redirects to HTTP'),{code:'https-downgrade'});
+      continue;
     }
-    if(body&&res.ok)return {status:res.status,url:u,html:await limitedHTML(res)};
+    if(body&&res.ok)return {status:res.status,url:u,html:await limitedHTML(res,body==='xml')};
     await res.body?.cancel();
     return {status:res.status,url:u};
   }
@@ -264,11 +268,12 @@ export default { async fetch(request, env) {
   if(request.method==='GET'&&url.pathname==='/')return new Response(HTML,{headers:{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store','Referrer-Policy':'no-referrer','X-Content-Type-Options':'nosniff','Content-Security-Policy':"default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'; base-uri 'none'; form-action 'self'"}});
   if(request.method!=='POST'||url.pathname!=='/check')return json({error:'Not found.'},404);
   if(request.headers.get('Origin')!==url.origin || !request.headers.get('Content-Type')?.toLowerCase().startsWith('application/json'))return json({error:'Start the check from the signed-in tool page.'},403);
-  let start;
+  let start,mode;
   try{
     const reader=request.body.getReader(), decoder=new TextDecoder();let size=0, raw='';
     for(;;){const {done,value}=await reader.read();if(done)break;size+=value.length;if(size>4096){await reader.cancel();throw Error();}raw+=decoder.decode(value,{stream:true});}
-    const data=JSON.parse(raw+decoder.decode());start=publicURL(data.url);
+    const data=JSON.parse(raw+decoder.decode());start=publicURL(data.url); mode=data.mode;
+    if(mode!=null && mode!=='quick' && mode!=='full')throw Error();
     if(verification && start.href!=='https://clarkoperations.com/')throw Error();
     if(SITE_HOST(start)===SITE_HOST(url))throw Error();
   }catch{return json({error:'Enter a public website URL without credentials, special ports, or query parameters.'},400);}
@@ -277,6 +282,6 @@ export default { async fetch(request, env) {
     const taken=await env.LIMITS.prepare(budgetSql).bind(Math.floor(now/86400000),now).run();
     if(taken.meta.changes!==1)return json({error:'Check limit reached. Wait eight seconds between checks. The daily limit is 30 and resets at midnight UTC.'},429);
   }catch{return json({error:'The checkup is temporarily unavailable. Please try again later.'},503);}
-  try{return json(await audit(start,SITE_HOST(url)));}
+  try{return json(mode==='full'?await fullAudit(start,SITE_HOST(url),{net:fetchPage,parse,publicURL}):await audit(start,SITE_HOST(url)));}
   catch(e){const message=String(e.message||'');if(verification)return json({error:'Verification request failed.',detail:message.slice(0,250)},422);return json({error:/^(Only public|The page responded|The website address|This redirect|The URL did not|This page is larger|Too many redirects|Use a public)/.test(message)?message:'The website could not be reached. Try opening it in your browser first.'},422);}
 } };

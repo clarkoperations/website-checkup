@@ -15,3 +15,7 @@ This version runs as a Cloudflare Worker on an owner-private ChatGPT Site. Sign 
 3. Deploy the Worker entry point `dist/server/index.js` with its build output and the SQL migration under `drizzle/`. Keep owner-only access when deploying or rolling back.
 
 The service allows one check every eight seconds and up to 30 checks per UTC day. The database stores only the rate-limit counter, not submitted URLs, contact details, or reports. The optional deployment smoke test is restricted to ClarkOperations.com and disabled unless a separate runtime secret is configured. Never commit that secret, account IDs, or prospect data.
+
+## Full Audit
+
+Select **Full audit** to sample the entered page, homepage, and representative same-site links, up to 10 HTML pages. It prioritizes service, booking, and contact links, uses `/sitemap.xml` when available, and reads at most one child from a sitemap index. The audit lists the URLs it checked, ranks up to three verified findings, separates inconclusive responses, and generates a copyable note. It checks HTTPS first, does not follow downgrades to HTTP or redirects outside the submitted site, and distinguishes explicit certificate or proxy TLS errors from generic connection failures. It does not independently inspect the certificate chain, render pages, test performance or accessibility, check indexing, or submit forms.

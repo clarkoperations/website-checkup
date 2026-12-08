@@ -1,5 +1,11 @@
 # Changelog
 
+## v0.3.0 · 2026-12-08
+
+- Add a separate Full Audit mode that samples up to 10 pages from same-site links and a sitemap.
+- Report explicit HTTPS errors, redirect downgrades, and verified missing pages with evidence; separate inconclusive checks.
+- Rank up to three verified priorities and keep a copyable HubSpot note. Quick Check remains available.
+
 ## v0.2.2 · 2026-12-08
 
 - Recognize a contact form on the checked page as a contact route when there is no separate Contact link.

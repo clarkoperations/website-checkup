@@ -1,0 +1,120 @@
+const MAX_PAGES = 10;
+const CONCURRENCY = 3;
+const IMPORTANT = /\b(contact|consultation|quote|booking|book|appointments?|services?|shop|products?|about)\b/i;
+const isAsset = /\.(?:avif|css|csv|docx?|gif|ico|jpe?g|js|json|mp[34]|mjs|pdf|png|svg|webp|woff2?|xlsx?|xml|zip)$/i;
+const siteKey = u => u.hostname.replace(/^www\./,'');
+const tlsMismatch = /(?:ERR_TLS_CERT_ALTNAME_INVALID|ERR_CERT_COMMON_NAME_INVALID|certificate(?:'s)? (?:name|hostname).*mismatch|hostname.*does not match.*certificate)/i;
+const tlsCertificate = /(?:CERT_HAS_EXPIRED|ERR_CERT_DATE_INVALID|UNABLE_TO_VERIFY_LEAF_SIGNATURE|CERTIFICATE_VERIFY_FAILED|ERR_CERT_AUTHORITY_INVALID|certificate (?:has expired|is not trusted|verify failed)|self[- ]signed certificate)/i;
+
+export function auditFailure(error) {
+  const msg=String(error?.message||'');
+  if (error?.code==='https-downgrade') return {state:'verified',title:'HTTPS redirects to HTTP',evidence:'The HTTPS endpoint returned a redirect to an unencrypted HTTP address; the checker did not follow it.'};
+  if (tlsMismatch.test(msg)) return {state:'verified',title:'Certificate does not match the hostname',evidence:'The HTTPS connection reported a certificate hostname mismatch.'};
+  if (tlsCertificate.test(msg)) return {state:'verified',title:'HTTPS certificate was rejected',evidence:'The HTTPS connection reported an invalid or untrusted certificate.'};
+  if (/^(DNS:|Only public)/i.test(msg)) return {state:'manual',title:'Public DNS could not be verified',evidence:'The checker could not confirm a public DNS address for this hostname.'};
+  if (/too many redirects/i.test(msg)) return {state:'manual',title:'Redirect chain exceeded the check limit',evidence:'The checker stopped after reaching its redirect limit. Open the address in a browser to confirm where it lands.'};
+  if (/redirect|special ports|credentials/i.test(msg)) return {state:'manual',title:'Redirect not followed',evidence:'The checker stopped at a redirect outside its supported URL or same-site scope.'};
+  if (/HTML page|larger than/i.test(msg)) return {state:'manual',title:'Page content not checked',evidence:'The response was not supported HTML or exceeded the page size limit.'};
+  return {state:'manual',title:'Could not verify the connection',evidence:'The checker could not complete the HTTPS request. This does not establish an SSL problem or visitor outage.'};
+}
+
+function httpFinding(status) {
+  if(status===526) return {state:'verified',title:'Server reports an invalid SSL certificate',evidence:'The HTTPS request returned HTTP 526. The server or proxy reports a certificate validation failure; the exact certificate problem was not verified.'};
+  if(status===525) return {state:'verified',title:'Server reports an SSL handshake failure',evidence:'The HTTPS request returned HTTP 525. The server or proxy reports that its upstream TLS handshake failed.'};
+  if(status===404||status===410) return {state:'verified',title:'Page not found',evidence:'The sampled URL returned HTTP '+status+'.'};
+  if(status>=500) return {state:'manual',title:'Server error needs a recheck',evidence:'The checker received HTTP '+status+'. A single response does not establish an ongoing outage.'};
+  return {state:'manual',title:'Page could not be verified',evidence:'The checker received HTTP '+status+'. The content was not evaluated.'};
+}
+
+const xmlDecode=s=>s.replace(/&(amp|lt|gt|quot|apos);/g,(_,k)=>({amp:'&',lt:'<',gt:'>',quot:'"',apos:"'"}[k]));
+export function sitemapPages(xml) {
+  if(!/<urlset\b/i.test(xml)||/<sitemapindex\b|<!DOCTYPE/i.test(xml))return [];
+  return [...xml.matchAll(/<url(?:\s[^>]*)?>\s*<loc(?:\s[^>]*)?>\s*([^<]+?)\s*<\/loc\s*>/gi)].slice(0,100).map(m=>xmlDecode(m[1]).trim());
+}
+
+function sitemapIndex(xml) {
+  if(!/<sitemapindex\b/i.test(xml)||/<!DOCTYPE/i.test(xml))return [];
+  return [...xml.matchAll(/<sitemap(?:\s[^>]*)?>\s*<loc(?:\s[^>]*)?>\s*([^<]+?)\s*<\/loc\s*>/gi)].slice(0,25).map(m=>xmlDecode(m[1]).trim());
+}
+
+export async function fullAudit(start,ownHost,{net,parse,publicURL}) {
+  const scope=siteKey(start),dns=new Map(),queue=new Map(),attempted=new Set(),landed=new Set(),pages=[],verified=[],manual=[];
+  const opts={httpsOnly:true};
+  const entered=start.href, homepage=new URL('/',start);
+  function add(raw,base,source,label='',weight=4){
+    let url;try{url=publicURL(raw,base);}catch{return;}
+    if(siteKey(url)!==scope||siteKey(url)===ownHost||url.protocol!=='https:'||isAsset.test(url.pathname)||attempted.has(url.href)||landed.has(url.href))return;
+    const priority=IMPORTANT.test(label+' '+url.pathname.replace(/[-_/]/g,' '))?Math.min(2,weight):weight;
+    const old=queue.get(url.href);
+    if(!old||old.priority>priority)queue.set(url.href,{url,priority,source});
+  }
+  function finding(out,url,from,priority){
+    const store=out.state==='verified'?verified:manual;
+    const item={...out,url,from,priority};
+    store.push(item);
+  }
+  async function check(item) {
+    const u=item.url;
+    try {
+      const r=await net(u,dns,ownHost,true,opts), end=r.url.href;
+      if(r.status<200||r.status>=300)return {item,url:u.href,end,status:r.status,error:httpFinding(r.status)};
+      let parsed;try{parsed=await parse(r.html);}catch{return {item,url:u.href,end,status:r.status,error:{state:'manual',title:'Page markup could not be checked',evidence:'HTTPS returned a page, but the checker could not inspect its HTML.'}};}
+      return {item,url:u.href,end,status:r.status,parsed};
+    } catch(e){return {item,url:u.href,end:null,status:null,error:auditFailure(e)};}
+  }
+  async function crawlBatch(batch) {
+    batch.forEach(x=>{attempted.add(x.url.href);queue.delete(x.url.href);});
+    for(const r of await Promise.all(batch.map(check))){
+      if(r.end)landed.add(r.end);
+      if(r.error)finding(r.error,r.url,r.item.source,r.item.priority);
+      pages.push({url:r.url,final:r.end,status:r.status,state:r.error?r.error.state==='verified'?'Issue found':'Not verified':'HTML checked',via:r.item.source,
+        contactForm:r.parsed?.hasForm===true});
+      if(!r.parsed)continue;
+      for(const l of r.parsed.links.slice(0,300)){
+        if(l.href.startsWith('#'))continue;
+        add(l.href,r.end,r.end,l.text,r.parsed.top.has(l.href)?3:6);
+      }
+    }
+  }
+  const https=new URL(entered);https.protocol='https:';
+  const homeHttps=new URL(homepage);homeHttps.protocol='https:';
+  await crawlBatch([{url:https,priority:0,source:null}]);
+  if(homeHttps.href!==https.href&&!landed.has(homeHttps.href))await crawlBatch([{url:homeHttps,priority:1,source:null}]);
+  let sitemap='Not read';
+  if(pages.some(p=>p.state==='HTML checked')){
+    const canonical=pages.find(p=>p.state==='HTML checked').final;
+    const siteMapURL=new URL('/sitemap.xml',canonical);
+    try{
+      const res=await net(siteMapURL,dns,ownHost,'xml',opts);
+      if(res.status>=200&&res.status<300){
+        let paths=sitemapPages(res.html), source=res.url.href;
+        if(!paths.length){
+          const children=sitemapIndex(res.html).flatMap(raw=>{
+            try{
+              const u=publicURL(raw,res.url);
+              return siteKey(u)===scope&&u.protocol==='https:'&&/\.xml$/i.test(u.pathname)&&u.href!==res.url.href?[u]:[];
+            }catch{return [];}
+          }).sort((a,b)=>Number(/page/i.test(b.pathname))-Number(/page/i.test(a.pathname)));
+          if(children.length){
+            const child=await net(children[0],dns,ownHost,'xml',opts);
+            if(child.status>=200&&child.status<300){paths=sitemapPages(child.html);source=child.url.href;}
+          }
+        }
+        sitemap=paths.length?'Used URLs from '+new URL(source).pathname:'No supported URL list in sitemap.xml';
+        for(const raw of paths)add(raw,source,source,'',5);
+      }else sitemap='No sitemap URL list read (HTTP '+res.status+')';
+    }catch{sitemap='No sitemap URL list read';}
+    while(attempted.size<MAX_PAGES&&queue.size){
+      const batch=[...queue.values()].sort((a,b)=>a.priority-b.priority).slice(0,Math.min(CONCURRENCY,MAX_PAGES-attempted.size));
+      await crawlBatch(batch);
+      for(const u of landed)queue.delete(u);
+    }
+  }
+  const ranked=verified.sort((a,b)=>a.priority-b.priority);
+  const priorities=ranked.slice(0,3),checked=pages.filter(p=>p.state==='HTML checked').length;
+  const coverage=checked?checked+' of '+pages.length+' sampled HTTPS page(s) had readable HTML.':'No sampled page HTML was checked. Contact paths and links were not assessed.';
+  const note=['Website audit: '+entered,coverage,
+    ...(priorities.length?priorities.map(f=>'- '+f.title+' at '+f.url+' — '+f.evidence):[checked?'No verified priority issues in this sample.':'No page-content verdict was made.']),
+    ...(manual.length?[manual.length+' result(s) need a manual check; do not treat as confirmed defects.']:[])].join('\n');
+  return {page:entered,pages,priorities,additional:ranked.slice(3),manual,coverage,sitemap,remaining:queue.size,checked,note};
+}
