@@ -98,3 +98,26 @@ test('unlinked contact text is evidence; absent signals ask for verification, no
   assert.match(unverified.recommendation.action,/unverified/i);
   assert.doesNotMatch(unverified.recommendation.action,/add a|move the/i);
 });
+
+test('homepage inquiry form counts without a separate contact link',async()=>{
+  const start=new URL('https://example.org/');
+  const net=async url=>({status:200,url,html:'homepage'});
+  for(const links of [[],[{href:'mailto:hello@example.org',text:'Email'}],[{href:'https://booking.example.net/',text:'Contact us'}]]){
+    const parser=async()=>({top:new Set(),links,hasForm:true});
+    const report=await audit(start,'private-tool.example.org',net,parser);
+    assert.equal(report.landingForm,true);
+    assert.equal(report.contacts.length,0);
+    assert.equal(report.recommendation.kind,'no-obvious-fix');
+    assert.match(report.note,/Contact form detected on the checked page/);
+    assert.match(report.note,/submission and delivery were not tested/i);
+  }
+});
+
+test('a homepage form does not hide a broken primary contact link',async()=>{
+  const start=new URL('https://example.org/');
+  const net=async url=>({status:url.pathname==='/'?200:404,url,html:'homepage'});
+  const parser=async()=>({top:new Set(['/contact']),links:[{href:'/contact',text:'Contact'}],hasForm:true});
+  const report=await audit(start,'private-tool.example.org',net,parser);
+  assert.equal(report.landingForm,true);
+  assert.equal(report.recommendation.kind,'broken-contact');
+});

@@ -1,5 +1,11 @@
 # Changelog
 
+## v0.2.2 · 2026-12-08
+
+- Recognize a contact form on the checked page as a contact route when there is no separate Contact link.
+- Show homepage form detection in the report and copied note without implying that submission or delivery was tested.
+- Keep confirmed broken contact links actionable even when the homepage has a form.
+
 ## v0.2.1 · 2026-12-08
 
 - Recognize common phone formats, plain-text email, and indications of protected email in the page HTML.

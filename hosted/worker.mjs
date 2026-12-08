@@ -145,7 +145,7 @@ async function parse(html) {
   return {links,top,hasForm,ids,markers:contactText(html)};
 }
 
-export function chooseNext({primary, contactCheck, profile, broken, unclear, external, direct}) {
+export function chooseNext({primary, contactCheck, profile, broken, unclear, external, direct, landingForm=false}) {
   const result=(kind,action,reason)=>({kind,action,reason});
   if(contactCheck?.state==='Broken') return result('broken-contact',
     'Fix the contact link or point it to a working inquiry page.',
@@ -156,19 +156,19 @@ export function chooseNext({primary, contactCheck, profile, broken, unclear, ext
   if(broken.length) return result('broken-link',
     'Open the flagged page in a browser. If it still fails, replace or remove the link.',
     broken[0].url+' returned HTTP '+broken[0].status+(broken.length>1?' and '+(broken.length-1)+' other sampled link(s) also failed.':'.'));
-  if(!primary&&external) return result('external-contact',
+  if(!primary&&!landingForm&&external) return result('external-contact',
     'Tap the external contact or booking link on a phone and confirm it reaches the right place.',
     'The landing page points visitors off-site for “'+external.label+'”. The destination was not checked.');
-  if(!primary&&direct) return result('surface-direct-contact',
+  if(!primary&&!landingForm&&direct) return result('surface-direct-contact',
     'Contact details found. Check how easy they are to spot on a phone before suggesting a change.',
     'The page markup contains contact information, even though no dedicated on-site contact link was detected.');
-  if(!primary)return result('missing-contact',
+  if(!primary&&!landingForm)return result('missing-contact',
     'Contact info unverified. Open the page on a phone and look for the contact details before suggesting any changes.',
     'The checkup could not verify a contact route from the page HTML. A menu, image, or script may show one in the browser.');
-  if(!primary.top)return result('buried-contact',
+  if(primary&&!primary.top&&!landingForm)return result('buried-contact',
     'Check how easy it is to find the existing contact link on a phone before suggesting a navigation change.',
     'A contact link already exists at '+primary.url+'. The checkup could not verify its placement in the rendered menu.');
-  if(profile&&!profile.hasForm&&!profile.direct&&!direct)return result('contact-page-options',
+  if(profile&&!profile.hasForm&&!profile.direct&&!direct&&!landingForm)return result('contact-page-options',
     'Open the contact page on a phone and make sure there is an obvious way to send an inquiry.',
     'The contact page loads, but the checkup could not verify how to send an inquiry from its HTML. This is not proof that contact options are missing.');
   if(unclear.length)return result('manual-link',
@@ -176,7 +176,7 @@ export function chooseNext({primary, contactCheck, profile, broken, unclear, ext
     'The checkup could not confirm '+unclear[0].url+'; it was not counted as broken.');
   return result('no-obvious-fix',
     'No priority fix found in this check. If you reach out, ask how the business handles inquiries rather than pitching a repair.',
-    'A contact route was found in the header or navigation, and no sampled link returned 404 or 410.');
+    landingForm?'A contact form was detected on the checked page. No form was submitted, and no sampled link returned 404 or 410.':'A contact route was found in the header or navigation, and no sampled link returned 404 or 410.');
 }
 
 export async function audit(start, ownHost, net=fetchPage, parser=parse) {
@@ -219,6 +219,7 @@ export async function audit(start, ownHost, net=fetchPage, parser=parse) {
   const cs=[...contacts.values()], primary=cs.find(x=>x.top)||cs[0];
   if(primary&&!primary.anchor)candidates.set(primary.url,-1);
   const sample=[...candidates].sort((a,b)=>a[1]-b[1]).slice(0,MAX_LINKS);
+  const landingForm=!!parsed.hasForm;
   const landingDirect=phones.size+emails.size>0||hasContactText(markers);
   const checks=[];let profile=primary?.anchor?{hasForm:!!parsed.hasForm,direct:landingDirect}:null;
   for(let i=0;i<sample.length;i+=4){
@@ -239,8 +240,8 @@ export async function audit(start, ownHost, net=fetchPage, parser=parse) {
     })));
   }
   const broken=checks.filter(x=>x.state==='Broken'), unclear=checks.filter(x=>x.state==='Needs a manual check');
-  const recommendation=chooseNext({primary,contactCheck:checks.find(x=>x.url===primary?.url),profile,broken,unclear,external,direct:landingDirect});
-  const contact=primary?((primary.labels[0]||'Contact link')+' found '+(primary.top?'in header/navigation markup':'elsewhere on the page')+': '+primary.url+'.'):landingDirect?'Contact details found in the page markup; no separate on-site contact link verified.':'Contact route not verified from the page HTML.';
+  const recommendation=chooseNext({primary,contactCheck:checks.find(x=>x.url===primary?.url),profile,broken,unclear,external,direct:landingDirect,landingForm});
+  const contact=landingForm?'Contact form detected on the checked page; submission and delivery were not tested.':primary?((primary.labels[0]||'Contact link')+' found '+(primary.top?'in header/navigation markup':'elsewhere on the page')+': '+primary.url+'.'):landingDirect?'Contact details found in the page markup; no separate on-site contact link verified.':'Contact route not verified from the page HTML.';
   const note=[
     'Website checkup: '+page.url.href, 'Contact path: '+contact,
     'Clickable details on landing page: '+phones.size+' phone link(s), '+emails.size+' email link(s).',
@@ -250,7 +251,7 @@ export async function audit(start, ownHost, net=fetchPage, parser=parse) {
     'Next step: '+recommendation.action,
     'Why: '+recommendation.reason
   ].join('\n');
-  return {page:page.url.href,contacts:cs,phone_count:phones.size,email_count:emails.size,eligible:candidates.size,checks,recommendation,contactTextDetected:hasContactText(markers),note};
+  return {page:page.url.href,contacts:cs,phone_count:phones.size,email_count:emails.size,eligible:candidates.size,checks,recommendation,contactTextDetected:hasContactText(markers),landingForm,note};
 }
 
 export default { async fetch(request, env) {

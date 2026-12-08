@@ -87,7 +87,8 @@ $('form').addEventListener('submit', async event => {
     const broken = data.checks.filter(item => item.state === 'Broken').length;
     const manual = data.checks.filter(item => item.state === 'Needs a manual check').length;
     for (const label of [`${data.checks.length} links sampled`, `${broken} broken`, `${manual} need a manual check`, `${data.phone_count} phone · ${data.email_count} email links`]) add($('tags'), 'span', label, 'tag');
-    if (!data.contacts.length) add($('contacts'), 'li', 'No separate on-site contact link verified from the page HTML.');
+    if (data.landingForm) add($('contacts'), 'li', 'Contact form detected on this page. Submission and delivery were not tested.');
+    if (!data.contacts.length && !data.landingForm) add($('contacts'), 'li', 'No separate on-site contact link verified from the page HTML.');
     if (data.contactTextDetected) add($('contacts'), 'li', 'Phone or email details were detected in the page text or markup.');
     for (const item of data.contacts.slice(0, 5)) add($('contacts'), 'li',
       `${item.labels[0] || 'Contact link'} · ${item.top ? 'header/navigation' : 'elsewhere on page'} · ${item.url}`);
