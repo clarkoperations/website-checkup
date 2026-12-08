@@ -21,6 +21,21 @@ textarea{display:block;width:100%;min-height:12rem;resize:vertical;margin:0 0 .6
 #next-action{font-weight:650;margin-bottom:.25rem}#next-reason{overflow-wrap:anywhere;margin-bottom:0}
 .tags{display:flex;flex-wrap:wrap;gap:.45rem;margin:.6rem 0}.tag{border-radius:999px;background:#edf2ec;padding:.28rem .62rem;font-size:.88rem}
 .mode{margin-bottom:.75rem}.mode select{padding:.35rem .55rem;max-width:100%}.audit-line{display:block;color:var(--muted);font-size:.9rem}.audit-findings li{margin:.55rem 0}.audit-header{overflow-wrap:anywhere}.lab-shot{max-width:min(100%,400px);height:auto;display:block;margin:1rem 0;border:1px solid var(--line)}.deeper-select{max-width:100%;padding:.35rem .55rem}.inline-check input{margin-right:.45rem}.inline-check label{font-weight:400}.helper-links a{display:inline-block;margin-right:.8rem}summary{cursor:pointer;padding:.4rem 0;font-weight:650}#status{min-height:1.5em}#status.error{color:#8b2320}
+@media print{
+  @page{margin:15mm}
+  body{background:#fff;color:#111;font:11pt/1.45 system-ui,sans-serif}
+  body.printing main{display:none!important}
+  body.printing #print-report[hidden]{display:block!important}
+  #print-report{overflow-wrap:anywhere}
+  #print-report header{border-bottom:1px solid #888;margin:0 0 12pt;padding:0 0 9pt}
+  #print-report h1{font-size:25pt;margin:4pt 0}
+  #print-report h2,#print-report h3,#print-report h4,#print-report summary{break-after:avoid}
+  #print-report section{border:0;border-radius:0;padding:0;margin:12pt 0}
+  #print-report li{break-inside:avoid}
+  #print-report .tag{background:none;border:1px solid #888}
+  #print-report .lab-shot{max-width:100%;max-height:145mm;width:auto;height:auto;break-inside:avoid}
+  #print-report .muted,#print-report .audit-line{color:#333}
+}
 </style>
 <main>
 <header>
@@ -52,11 +67,13 @@ textarea{display:block;width:100%;min-height:12rem;resize:vertical;margin:0 0 .6
 <label for="offline-note">Review or edit your HubSpot note</label>
 <textarea id="offline-note" spellcheck="false"></textarea>
 <button id="offline-copy" type="button">Copy note</button>
+<button id="print-import" type="button">Print / Save PDF</button>
 <span id="offline-copied" role="status"></span>
 </div>
 </details>
 </section>
 <div id="result" hidden>
+<p><button id="print-live" type="button">Print / Save PDF</button></p>
 <div id="quick-report">
 <section aria-labelledby="next-title">
 <h2 id="next-title">Recommended next step</h2>
@@ -87,7 +104,7 @@ textarea{display:block;width:100%;min-height:12rem;resize:vertical;margin:0 0 .6
 <p id="audit-discovery" class="muted"></p>
 <p class="muted">The automatic audit reads HTML and headers. It cannot verify search indexing, form delivery, or accessibility compliance.</p>
 </section>
-<section id="deeper-audit" aria-labelledby="deep-title" hidden>
+<section id="deeper-audit" aria-labelledby="deep-title" data-print-omit hidden>
 <h2 id="deep-title">Mobile, speed, and accessibility</h2>
 <label for="deeper-page">Page to review</label>
 <select id="deeper-page" class="deeper-select"></select>
@@ -111,6 +128,7 @@ textarea{display:block;width:100%;min-height:12rem;resize:vertical;margin:0 0 .6
 </section>
 </div>
 </main>
+<article id="print-report" hidden></article>
 <script>
 'use strict';
 const $ = id => document.getElementById(id);
@@ -120,6 +138,37 @@ const add = (parent, tag, text, className) => {
   if (className) el.className = className;
   parent.append(el);
 };
+let livePrint = null;
+function printReport(source, title, date) {
+  if (!source || source.hidden) return;
+  const paper = $('print-report');
+  paper.replaceChildren();
+  const header = document.createElement('header');
+  add(header,'div','Clark Operations','eyebrow');
+  add(header,'h1',title);
+  if (date) add(header,'p','Checked '+date.toLocaleString()+'.','muted');
+  paper.append(header);
+  const copy=source.cloneNode(true);
+  for(const node of copy.querySelectorAll('[hidden],[data-print-omit],button,input,select,textarea')) node.remove();
+  for(const item of copy.querySelectorAll('details')) item.open=true;
+  for(const node of [copy,...copy.querySelectorAll('[id],[aria-labelledby],[role],[aria-live]')]){
+    for(const attribute of ['id','aria-labelledby','role','aria-live']) node.removeAttribute(attribute);
+  }
+  paper.append(copy);
+  document.body.classList.add('printing');
+  window.print();
+}
+window.addEventListener('afterprint',()=>{
+  document.body.classList.remove('printing');
+  $('print-report').replaceChildren();
+});
+$('print-live').addEventListener('click',()=>{
+  if (livePrint && !$('result').hidden) printReport($(livePrint.id),livePrint.title,livePrint.date);
+});
+$('print-import').addEventListener('click',()=>{
+  if (!$('offline-note-section').hidden) printReport($('lighthouse-result'),'Lighthouse report review');
+});
+
 $('mode').addEventListener('change', () => {
   const mode = $('mode').value;
   $('mode-help').textContent = mode==='full'
@@ -165,6 +214,7 @@ $('form').addEventListener('submit', async event => {
   $('run').disabled = true;
   $('mode').disabled = true;
   $('result').hidden = true;
+  livePrint = null;
   $('status').className = '';
   $('status').textContent = mode==='full'?'Auditing sampled pages…':mode==='quick'?'Checking the page and its links…':'Reading the page…';
   $('copied').textContent = '';
@@ -196,6 +246,11 @@ $('form').addEventListener('submit', async event => {
     $('next-reason').textContent = data.recommendation.reason;
     }
     $('note').value = data.note;
+    livePrint = {
+      id:mode==='quick'?'quick-report':'audit-report',
+      title:mode==='full'?'Full website audit':mode==='quick'?'Quick link check':'Website page scan',
+      date:new Date()
+    };
     $('result').hidden = false;
     $('status').textContent = 'Check complete.';
   } catch (error) {

@@ -31,3 +31,7 @@ Select a sampled page, open it on a phone using the manual checklist, or open Pa
 ## Page Scan (default)
 
 Paste a public URL and choose Scan page. The app reads that page over HTTPS, following supported same-site redirects, and reports contact signals, HTML metadata, and discovered links without visiting them or checking a sitemap. It uses no daily audit allowance, no uploaded file, and no external performance API. The shared eight-second cooldown still applies.
+
+## Print or save a completed report
+
+Choose **Print / Save PDF** on either a completed URL check or an imported Lighthouse result. The browser print dialog shows a report-only layout with collapsed findings expanded and app controls and the separately editable HubSpot note omitted. Printing does not run another check or upload the report.

@@ -1,5 +1,10 @@
 # Changelog
 
+## v0.3.4 · 2026-12-08
+
+- Print or save PDF from completed Page Scan, Quick Link Check, Full Audit, and Lighthouse reports.
+- Print findings without the app controls or separate HubSpot note; printing does not use another check.
+
 ## v0.3.3 · 2026-12-08
 
 - Make the hosted app URL-first again with a default single-page scan. No report download or upload is required.

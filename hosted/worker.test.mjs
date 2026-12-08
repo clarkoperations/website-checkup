@@ -311,3 +311,52 @@ test('Page Scan button submits scan mode as the default and charges zero',async 
   const home=await worker.fetch(new Request(host,{headers}),{});
   assert.match(await home.text(),/<select id="mode"><option value="scan">Page Scan<\/option>/);
 });
+
+test('print uses the chosen completed report, expands findings and omits app controls',async()=>{
+  const {runInNewContext}=await import('node:vm');
+  const {readFileSync}=await import('node:fs');
+  const html=readFileSync(new URL('./index.html',import.meta.url),'utf8');
+  const script=html.split('<script>')[1].split('</script>')[0];
+  const nodes=new Map(), winHandlers={}, classes=new Set();let printed=0, clone;
+  const make=tag=>({tag,hidden:false,children:[],handlers:{},open:false,textContent:'',
+    append(child){this.children.push(child);},replaceChildren(){this.children=[];},
+    addEventListener(k,f){this.handlers[k]=f;},removeAttribute(k){delete this[k];},
+    remove(){this.removed=true;}
+  });
+  const get=id=>{if(!nodes.has(id))nodes.set(id,make(id));return nodes.get(id);};
+  for(const id of ['lighthouse-result','audit-report','quick-report']){
+    get(id).cloneNode=()=>{
+      const details=make('details'), input=make('input'), extra=make('extra');
+      clone={...make(id),details,input,extra,querySelectorAll(s){
+        if(s==='details')return [details];
+        if(s.includes('[hidden]'))return [input,extra];
+        return [];
+      }};
+      return clone;
+    };
+  }
+  const document={getElementById:get,createElement:make,body:{classList:{add:x=>classes.add(x),remove:x=>classes.delete(x)}}};
+  const window={addEventListener:(k,f)=>{winHandlers[k]=f;},print:()=>{
+    printed++;
+    assert.ok(classes.has('printing'));
+    assert.equal(clone.details.open,true);
+    assert.equal(clone.input.removed,true);
+    assert.equal(clone.extra.removed,true);
+  }};
+  runInNewContext(script,{document,window});
+  get('offline-note-section').hidden=true;
+  get('print-import').handlers.click();
+  assert.equal(printed,0);
+  get('offline-note-section').hidden=false;
+  get('print-import').handlers.click();
+  assert.equal(printed,1);assert.equal(clone.tag,'lighthouse-result');
+  winHandlers.afterprint();
+  assert.equal(classes.size,0);assert.equal(get('print-report').children.length,0);
+  get('result').hidden=false;
+  get('print-live').handlers.click();
+  assert.equal(printed,1);
+  runInNewContext(script+"\nlivePrint={id:'audit-report',title:'Full website audit',date:new Date(0)};",{document,window});
+  get('print-live').handlers.click();
+  assert.equal(printed,2);assert.equal(clone.tag,'audit-report');
+  assert.match(html,/@media print/);
+});
