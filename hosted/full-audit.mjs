@@ -1,4 +1,4 @@
-import {pageEvidence} from './page-evidence.mjs';
+import {pageEvidence,scanEvidence} from './page-evidence.mjs';
 const MAX_PAGES = 10;
 const CONCURRENCY = 3;
 const IMPORTANT = /\b(contact|consultation|quote|booking|book|appointments?|services?|shop|products?|about)\b/i;
@@ -59,7 +59,7 @@ export async function fullAudit(start,ownHost,{net,parse,publicURL,singlePage=fa
     try {
       const r=await net(u,dns,ownHost,true,opts), end=r.url.href;
       if(r.status<200||r.status>=300)return {item,url:u.href,end,status:r.status,error:httpFinding(r.status)};
-      let parsed;try{parsed=await parse(r.html,{extended:true});}catch{return {item,url:u.href,end,status:r.status,error:{state:'manual',title:'Page markup could not be checked',evidence:'HTTPS returned a page, but the checker could not inspect its HTML.'}};}
+      let parsed;try{parsed=await parse(r.html,singlePage?{extended:true,scan:true}:{extended:true});}catch{return {item,url:u.href,end,status:r.status,error:{state:'manual',title:'Page markup could not be checked',evidence:'HTTPS returned a page, but the checker could not inspect its HTML.'}};}
       return {item,url:u.href,end,status:r.status,parsed,robotsHeader:r.robotsHeader};
     } catch(e){return {item,url:u.href,end:null,status:null,error:auditFailure(e)};}
   }
@@ -70,8 +70,13 @@ export async function fullAudit(start,ownHost,{net,parse,publicURL,singlePage=fa
       if(r.error)finding(r.error,r.url,r.item.source,r.item.priority);
       const signals=r.parsed?pageEvidence(r.parsed,r.end,r.robotsHeader):null;
       if(signals)for(const f of signals.findings)finding(f,r.end,r.item.source,12+r.item.priority);
+      const scan=singlePage&&r.parsed?scanEvidence(r.parsed,r.end,signals.title):null;
+      if(scan)for(const f of scan.findings){
+        const {rank,...result}=f;
+        finding(result,r.end,r.item.source,rank);
+      }
       pages.push({url:r.url,final:r.end,status:r.status,state:r.error?r.error.state==='verified'?'Issue found':'Not verified':'HTML checked',via:r.item.source,
-        contactForm:r.parsed?.hasForm===true,contactDetails:!!(r.parsed?.markers?.phone||r.parsed?.markers?.email||r.parsed?.markers?.protectedEmail||r.parsed?.links.some(l=>/^(?:tel|mailto):/i.test(l.href))),title:signals?.title||'',viewport:signals?.viewport||null,canonical:signals?.canonical||[]});
+        observations:scan?.observations,contactForm:r.parsed?.hasForm===true,contactDetails:!!(r.parsed?.markers?.phone||r.parsed?.markers?.email||r.parsed?.markers?.protectedEmail||r.parsed?.links.some(l=>/^(?:tel|mailto):/i.test(l.href))),title:signals?.title||'',viewport:signals?.viewport||null,canonical:signals?.canonical||[]});
       if(!r.parsed)continue;
       for(const l of r.parsed.links.slice(0,300)){
         if(l.href.startsWith('#'))continue;
@@ -123,12 +128,12 @@ export async function fullAudit(start,ownHost,{net,parse,publicURL,singlePage=fa
     finding({state:'manual',title:'More than one page uses the same title',evidence:urls.length+' sampled pages share a title. Also found at '+urls[1]+'. Check whether they should target different searches.'},urls[0],null,22);
   }
   const ranked=verified.sort((a,b)=>a.priority-b.priority);
+  if(singlePage)manual.sort((a,b)=>a.priority-b.priority);
   const priorities=ranked.slice(0,3),checked=pages.filter(p=>p.state==='HTML checked').length;
   const coverage=checked?(singlePage?'The entered page had readable HTML. Links were found but were not visited.':checked+' of '+pages.length+' sampled HTTPS page(s) had readable HTML.'):'No sampled page HTML was checked. Contact paths and links were not assessed.';
   const note=[(singlePage?'Website page scan: ':'Website audit: ')+entered,coverage,
-    ...(singlePage&&checked&&pages[0].contactForm?['Contact form detected in page HTML; delivery not checked.']:[]),
-    ...(singlePage&&checked&&pages[0].contactDetails?['Phone or email details detected in page HTML.']:[]),
+    ...(singlePage?(pages[0].observations||[]).filter(x=>x.label!=='Not tested').map(x=>x.label+': '+x.evidence):[]),
     ...(priorities.length?priorities.map(f=>'- '+f.title+' at '+f.url+' — '+f.evidence):[checked?'No verified priority issues in this sample.':'No page-content verdict was made.']),
-    ...(manual.length?[manual.length+' result(s) need a manual check; do not treat as confirmed defects.']:[])].join('\n');
+    ...(manual.length?[(singlePage?'Manual review: '+manual.map(f=>f.title).slice(0,3).join('; ')+(manual.length>3?'; plus '+(manual.length-3)+' more':'')+'. ':manual.length+' result(s) need a manual check. ')+'These are not confirmed defects.']:[])].join('\n');
   return {page:entered,singlePage,pages,priorities,additional:ranked.slice(3),manual,coverage,sitemap,remaining:queue.size,checked,note};
 }

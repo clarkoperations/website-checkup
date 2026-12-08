@@ -1,5 +1,11 @@
 # Changelog
 
+## v0.3.6 · 2026-12-08
+
+- Expand the one-page scan with grouped contact evidence, address and opening-hours signals, form-label checks, and concrete examples of vague controls or generic headings.
+- Separate verified priorities from things that need a browser review, and avoid suggesting a contact fix when the markup already shows a way to get in touch.
+- Keep the single-page fetch and daily allowance exemption. Carry the new evidence into the report and copyable note.
+
 ## v0.3.5 · 2026-12-08
 
 - Open an in-app export preview instead of relying on the mobile browser to open its print dialog immediately.

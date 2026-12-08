@@ -270,11 +270,11 @@ test('Page Scan reads only the entered URL; it does not crawl links or search fo
   const {fullAudit}=await import('./dist/server/full-audit.mjs');
   const visited=[];
   const net=async url=>{visited.push(url.href);return {url,status:200,html:'fixture'};};
-  const parse=async()=>({links:[{href:'/contact',text:'Contact'},{href:'/services',text:'Services'}],top:new Set(),hasForm:true,markers:{phone:true}});
+  const parse=async()=>({links:[{href:'/contact',text:'Contact'},{href:'/services',text:'Services'}],top:new Set(),hasForm:true,markers:{phone:true},scan:{headings:['House cleaning'],vague:[],unlabeled:[]}});
   const r=await fullAudit(new URL('https://example.org/specific/'),'tool.example.net',{net,parse,publicURL,singlePage:true});
   assert.deepEqual(visited,['https://example.org/specific/']);
   assert.equal(r.singlePage,true);assert.equal(r.remaining,2);assert.equal(r.pages[0].contactDetails,true);
-  assert.match(r.note,/not visited/);assert.match(r.note,/Contact form detected/);
+  assert.match(r.note,/not visited/);assert.match(r.note,/Can customers reach you\?[^\n]+form in HTML/);
 });
 test('a capped daily allowance does not block or charge Page Scan',async()=>{
   const {DatabaseSync}=await import('node:sqlite');
@@ -372,4 +372,33 @@ test('report PDF paginates and writes an ASCII xref at the stated offset',async(
   const xref=Number(pdf.match(/startxref\n(\d+)/)[1]);
   assert.equal(Buffer.from(pdf).subarray(xref,xref+4).toString(),'xref');
   for(const m of pdf.matchAll(/^(\d{10}) 00000 n /gm))assert.match(pdf.slice(Number(m[1])),/^\d+ 0 obj/);
+});
+
+test('Page Scan groups contact routes and ranks concrete form evidence above generic copy',async()=>{
+  const {fullAudit}=await import('./dist/server/full-audit.mjs');
+  const url=new URL('https://example.org/');
+  const parsed={links:[{href:'tel:5095550123',text:'Call'},{href:'#contact',text:'Contact'},{href:'/about',text:'Learn more'}],ids:new Set(['contact']),top:new Set(),hasForm:true,markers:{phone:true,email:true},
+    seo:{title:'Home',description:'What we do',canonical:[],robots:[],viewport:'width=device-width',lang:'en'},
+    scan:{headings:['Welcome'],unlabeled:['email','textarea','email'],vague:[{text:'Learn more',kind:'Link'},{text:'Learn more',kind:'Link'}],location:'page text',hours:'structured data'}};
+  const r=await fullAudit(url,'tool.test',{singlePage:true,publicURL,net:async()=>({url,status:200,html:'fixture'}),parse:async(_,options)=>{assert.equal(options.scan,true);return parsed;}});
+  assert.equal(r.priorities.length,1);
+  assert.match(r.priorities[0].evidence,/3 field.*email field.*long-answer field/);
+  assert.equal(r.manual.length,2);
+  assert.match(r.manual[0].evidence,/2 occurrence.*“Learn more”/);
+  assert.match(r.manual[1].evidence,/“Home”.*“Welcome”/);
+  const obs=r.pages[0].observations;
+  assert.match(obs[0].evidence,/form in HTML.*clickable phone.*email in text.*contact or booking link/);
+  assert.match(obs[1].evidence,/page text/);
+  assert.match(obs[2].evidence,/structured data/);
+  assert.equal(r.note.match(/Can customers reach you/g).length,1);
+  assert.doesNotMatch(r.note,/add (?:a )?(?:clickable|contact)/i);
+});
+
+test('Page Scan does not manufacture a fix for form-first, phone-first, or inconclusive pages',async()=>{
+  const {scanEvidence}=await import('./dist/server/page-evidence.mjs');
+  const scan={headings:['Residential cleaning in Ellensburg'],unlabeled:[],vague:[]};
+  const check=p=>scanEvidence({scan,links:[],...p},'https://example.org/','Residential cleaning');
+  for(const [p,claim] of [[{hasForm:true},/form in HTML/],[{links:[{href:'tel:5095550123'}]},/clickable phone/],[{links:[{href:'/booking',text:'Schedule a call'}]},/destination not checked/],[{links:[{href:'#contact',text:'Contact'}]},/No contact route verified/],[{},/No contact route verified/]]){
+    const result=check(p);assert.deepEqual(result.findings,[]);assert.match(result.observations[0].evidence,claim);
+  }
 });

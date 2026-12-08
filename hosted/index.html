@@ -101,7 +101,7 @@ textarea{display:block;width:100%;min-height:12rem;resize:vertical;margin:0 0 .6
 <p id="audit-coverage" class="muted"></p>
 <ul id="audit-priorities" class="audit-findings"></ul>
 <details id="audit-more-panel" hidden><summary>More verified findings</summary><ul id="audit-more" class="audit-findings"></ul></details>
-<details><summary>Needs manual review</summary><ul id="audit-manual" class="audit-findings"></ul></details>
+<details id="audit-manual-panel"><summary id="audit-manual-title">Needs manual review</summary><ul id="audit-manual" class="audit-findings"></ul></details>
 </section>
 <section aria-labelledby="audit-pages-title">
 <h2 id="audit-pages-title">Sampled pages</h2>
@@ -275,17 +275,21 @@ function showAudit(data) {
   $('audit-coverage').textContent = data.coverage;
   for (const id of ['audit-priorities','audit-more','audit-manual','audit-pages']) $(id).replaceChildren();
   $('audit-more-panel').hidden = data.additional.length === 0;
+  $('audit-manual-panel').hidden = data.singlePage && data.manual.length === 0;
+  $('audit-manual-panel').open = data.singlePage && data.manual.length > 0;
+  $('audit-manual-title').textContent = 'Needs manual review'+(data.manual.length?' ('+data.manual.length+')':'');
+  $('audit-pages-title').textContent = data.singlePage ? 'Page evidence' : 'Sampled pages';
   function findings(id, entries, empty) {
     if (!entries.length && empty) add($(id), 'li', empty);
     for (const row of entries) {
       const li=document.createElement('li');
       add(li, 'strong', row.title);
-      add(li, 'span', row.url, 'audit-line');
+      if (!data.singlePage) add(li, 'span', row.url, 'audit-line');
       add(li, 'span', row.evidence+(row.from?' Found via '+row.from+'.':''), 'audit-line');
       $(id).append(li);
     }
   }
-  findings('audit-priorities', data.priorities, data.checked ? 'No verified priority issues in this sample.' : 'No page-content verdict was made.');
+  findings('audit-priorities', data.priorities, data.checked ? (data.singlePage?'No verified priority fixes on this page.':'No verified priority issues in this sample.') : 'No page-content verdict was made.');
   findings('audit-more', data.additional);
   findings('audit-manual', data.manual, 'No results need manual follow-up in this sample.');
   for (const row of data.pages) {
@@ -295,8 +299,12 @@ function showAudit(data) {
     if (row.title) add(li,'span','Page title: '+row.title,'audit-line');
     if (row.viewport) add(li,'span','Mobile viewport declared in HTML.','audit-line');
     if (row.canonical?.length) add(li,'span','Declared canonical: '+row.canonical.join(' · '),'audit-line');
-    if (row.contactDetails) add(li,'span','Phone or email details detected.','audit-line');
-    if (row.contactForm) add(li,'span','Contact form detected. Submission was not tested.','audit-line');
+    if (data.singlePage && row.observations) {
+      for (const point of row.observations) add(li,'span',point.label+': '+point.evidence,'audit-line');
+    } else {
+      if (row.contactDetails) add(li,'span','Phone or email details detected.','audit-line');
+      if (row.contactForm) add(li,'span','Contact form detected. Submission was not tested.','audit-line');
+    }
     $('audit-pages').append(li);
   }
   document.dispatchEvent(new CustomEvent('checkup-audit-pages',{detail:{pages:data.pages}}));

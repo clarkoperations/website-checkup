@@ -4,8 +4,8 @@ This version runs as a Cloudflare Worker on an owner-private ChatGPT Site. Sign 
 
 ## What the report means
 
-- Submit one public page URL. The check samples up to 12 internal page links, prioritizing the contact destination and navigation. HTTP 404 and 410 count as broken; blocked, failed, or inconclusive requests need a manual check.
-- The main recommendation uses what the check actually found. A broken contact destination takes priority. The tool recognizes plain-text email addresses and common formatted phone numbers as well as clickable links. A contact form on the checked page counts even without a separate Contact link. The check does not submit forms or verify delivery. It asks for a browser check when it cannot verify a contact route and never recommends adding contact information just because it was not detected.
+- In **Quick Link Check**, submit one public page URL. The check samples up to 12 internal page links, prioritizing the contact destination and navigation. HTTP 404 and 410 count as broken; blocked, failed, or inconclusive requests need a manual check.
+- The Quick Link Check recommendation uses what the check actually found. A broken contact destination takes priority. The tool recognizes plain-text email addresses and common formatted phone numbers as well as clickable links. A contact form on the checked page counts even without a separate Contact link. The check does not submit forms or verify delivery. It asks for a browser check when it cannot verify a contact route and never recommends adding contact information just because it was not detected.
 - The tool reads page markup. It does not render JavaScript, submit forms, verify delivery, or make changes to a website. Review findings before using them in outreach.
 
 ## Build and deploy
@@ -31,6 +31,10 @@ Select a sampled page, open it on a phone using the manual checklist, or open Pa
 ## Page Scan (default)
 
 Paste a public URL and choose Scan page. The app reads that page over HTTPS, following supported same-site redirects, and reports contact signals, HTML metadata, and discovered links without visiting them or checking a sitemap. It uses no daily audit allowance, no uploaded file, and no external performance API. The shared eight-second cooldown still applies.
+
+- **Page evidence:** groups forms, booking/contact links, phone, and email in one finding. Looks for common street-address and opening-hours patterns in the page text or structured data. A missing signal is not proof that the information is absent or needed.
+- **Verified priorities:** up to three supported by the checked response or HTML. Identifies standard form fields missing an associated label, ARIA label, or other checked fallback; explicitly hidden fields are excluded. It does not invent a priority fix on pages with no verified issues.
+- **Manual review:** shows examples of vague buttons or links and very generic page titles or main headings. Context can make these appropriate. The scan does not render scripts, test visual layout or speed, visit links, submit forms, or verify accessibility compliance.
 
 ## Print or save a completed report
 

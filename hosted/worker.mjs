@@ -1,3 +1,4 @@
+import {collectScan} from './page-evidence.mjs';
 import HTML from './html.mjs';
 import LIGHTHOUSE from './lighthouse-script.mjs';
 import {fullAudit} from './full-audit.mjs';
@@ -127,7 +128,7 @@ export function contactText(html='') {
 
 function hasContactText(markers={}){return !!(markers.email||markers.phone||markers.protectedEmail);}
 
-async function parse(html, {extended=false}={}) {
+export async function parse(html, {extended=false,scan=false}={}) {
   const links=[], top=new Set(), ids=new Set(); let current, hasForm=false;
   const nav={element(e){const href=e.getAttribute('href');if(href)top.add(href.trim());}};
   const rewriter=new HTMLRewriter().on('header a',nav).on('nav a',nav).on('a',{
@@ -162,8 +163,9 @@ async function parse(html, {extended=false}={}) {
       }})
       .on('img:not([alt])',{element(){seo.imagesMissingAlt++;}});
   }
+  const scanResult=scan?collectScan(rewriter,html):null;
   await rewriter.transform(new Response(html,{headers:{'Content-Type':'text/html; charset=utf-8'}})).arrayBuffer();
-  return {links,top,hasForm,ids,markers:contactText(html),...(extended?{seo}:{})};
+  return {links,top,hasForm,ids,markers:contactText(html),...(extended?{seo}:{}),...(scanResult?{scan:scanResult()}:{})};
 }
 
 export function chooseNext({primary, contactCheck, profile, broken, unclear, external, direct, landingForm=false}) {
