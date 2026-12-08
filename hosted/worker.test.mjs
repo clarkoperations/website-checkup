@@ -402,3 +402,50 @@ test('Page Scan does not manufacture a fix for form-first, phone-first, or incon
     const result=check(p);assert.deepEqual(result.findings,[]);assert.match(result.observations[0].evidence,claim);
   }
 });
+
+test('PageSpeed uses a same-tab link and keeps a selectable fallback when clipboard access is blocked',async t=>{
+  const nodes=new Map(), docEvents={};let copied;
+  const get=id=>{
+    if(!nodes.has(id))nodes.set(id,{id,children:[],events:{},textContent:'',value:'',hidden:true,
+      get options(){return this.children;},
+      append(x){this.children.push(x);},replaceChildren(){this.children=[];this.value='';},
+      addEventListener(k,f){this.events[k]=f;},querySelectorAll(){return [];},
+      removeAttribute(k){delete this[k];},focus(){this.focused=true;},select(){this.selected=true;}
+    });
+    return nodes.get(id);
+  };
+  globalThis.document={getElementById:get,createElement:tag=>({tag}),addEventListener(k,f){docEvents[k]=f;}};
+  const nav=Object.getOwnPropertyDescriptor(globalThis,'navigator');
+  let reject=false;
+  Object.defineProperty(globalThis,'navigator',{configurable:true,value:{clipboard:{async writeText(value){if(reject)throw Error('Denied');copied=value;}}}});
+  try{
+    const page=new URL('https://example.org/about/');
+    const html=await (await worker.fetch(new Request('https://private-tool.example.org/',{headers:{'oai-authenticated-user-id':'owner'}}),{})).text();
+    assert.match(html,/<a id="open-psi" rel="noreferrer">/);
+    assert.match(html,/<button id="copy-psi" type="button">/);
+    await import('./dist/server/lighthouse.mjs?mobile-psi-test');
+    docEvents['checkup-audit-pages']({detail:{pages:[{state:'HTML checked',url:'https://example.org/'},{state:'HTML checked',final:page.href}]}});
+    get('deeper-page').value=page.href;
+    get('deeper-page').events.change();
+    assert.equal(get('open-psi').hidden,false);
+    assert.equal(get('copy-psi').hidden,false);
+    const target=new URL(get('open-psi').href);
+    assert.equal(target.origin,'https://pagespeed.web.dev');
+    assert.equal(target.searchParams.get('url'),page.href);
+    await get('copy-psi').events.click();
+    assert.equal(copied,target.href);
+    reject=true;
+    await get('copy-psi').events.click();
+    assert.equal(get('psi-link-text').hidden,false);
+    assert.equal(get('psi-link-url').selected,true);
+    assert.equal(get('psi-link-url').value,target.href);
+    docEvents['checkup-audit-pages']({detail:{pages:[]}});
+    assert.equal(get('open-psi').href,undefined);
+    assert.equal(get('copy-psi').hidden,true);
+    assert.equal(get('psi-link-text').hidden,true);
+  }finally{
+    delete globalThis.document;
+    if(nav)Object.defineProperty(globalThis,'navigator',nav);
+    else delete globalThis.navigator;
+  }
+});

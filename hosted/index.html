@@ -20,7 +20,7 @@ button:disabled{opacity:.65;cursor:wait}:focus-visible{outline:3px solid #ab682a
 textarea{display:block;width:100%;min-height:12rem;resize:vertical;margin:0 0 .65rem}ul{padding-left:1.2rem;margin:.3rem 0}li{overflow-wrap:anywhere;margin:.35rem 0}
 #next-action{font-weight:650;margin-bottom:.25rem}#next-reason{overflow-wrap:anywhere;margin-bottom:0}
 .tags{display:flex;flex-wrap:wrap;gap:.45rem;margin:.6rem 0}.tag{border-radius:999px;background:#edf2ec;padding:.28rem .62rem;font-size:.88rem}
-.mode{margin-bottom:.75rem}.mode select{padding:.35rem .55rem;max-width:100%}.audit-line{display:block;color:var(--muted);font-size:.9rem}.audit-findings li{margin:.55rem 0}.audit-header{overflow-wrap:anywhere}.lab-shot{max-width:min(100%,400px);height:auto;display:block;margin:1rem 0;border:1px solid var(--line)}.deeper-select{max-width:100%;padding:.35rem .55rem}.inline-check input{margin-right:.45rem}.inline-check label{font-weight:400}.helper-links a{display:inline-block;margin-right:.8rem}summary{cursor:pointer;padding:.4rem 0;font-weight:650}#status{min-height:1.5em}#status.error{color:#8b2320}
+.mode{margin-bottom:.75rem}.mode select{padding:.35rem .55rem;max-width:100%}.audit-line{display:block;color:var(--muted);font-size:.9rem}.audit-findings li{margin:.55rem 0}.audit-header{overflow-wrap:anywhere}.lab-shot{max-width:min(100%,400px);height:auto;display:block;margin:1rem 0;border:1px solid var(--line)}.deeper-select{max-width:100%;padding:.35rem .55rem}.inline-check input{margin-right:.45rem}.inline-check label{font-weight:400}.helper-links{display:flex;flex-wrap:wrap;gap:.4rem .9rem;align-items:center}.helper-links a{display:inline-flex;align-items:center;min-height:44px}.helper-links [hidden]{display:none!important}.helper-link-text label{margin-top:.5rem}.helper-link-text input{width:100%}summary{cursor:pointer;padding:.4rem 0;font-weight:650}#status{min-height:1.5em}#status.error{color:#8b2320}
 #export-panel{max-width:740px;margin:0 auto 2rem;padding:clamp(1.2rem,5vw,3rem)}
 .export-actions{display:flex;flex-wrap:wrap;gap:.55rem;align-items:center;margin:1rem 0}
 .export-actions [hidden]{display:none!important}
@@ -113,7 +113,12 @@ textarea{display:block;width:100%;min-height:12rem;resize:vertical;margin:0 0 .6
 <h2 id="deep-title">Mobile, speed, and accessibility</h2>
 <label for="deeper-page">Page to review</label>
 <select id="deeper-page" class="deeper-select"></select>
-<p class="helper-links"><a id="open-mobile" target="_blank" rel="noopener noreferrer">Open page</a><a id="open-psi" target="_blank" rel="noopener noreferrer">Open PageSpeed Insights</a></p>
+<p class="helper-links"><a id="open-mobile" target="_blank" rel="noopener noreferrer">Open page</a><a id="open-psi" rel="noreferrer">Open PageSpeed Insights</a><button id="copy-psi" type="button">Copy PageSpeed link</button></p>
+<p id="psi-link-status" class="muted" role="status" hidden></p>
+<div class="helper-link-text" id="psi-link-text" hidden>
+<label for="psi-link-url">PageSpeed Insights link</label>
+<input id="psi-link-url" type="url" readonly autocomplete="off" spellcheck="false">
+</div>
 <details id="mobile-review" class="inline-check">
 <summary>Manual phone check</summary>
 <label><input type="checkbox">The layout fits the screen without horizontal scrolling.</label>
@@ -121,7 +126,7 @@ textarea{display:block;width:100%;min-height:12rem;resize:vertical;margin:0 0 .6
 <label><input type="checkbox">The main contact or booking action is easy to reach.</label>
 <label><input type="checkbox">The form is visible and fields are labeled. Do not submit.</label>
 </details>
-<p class="muted">Use the Lighthouse import at the top for report files. The PageSpeed link opens Google with the selected public URL.</p>
+<p class="muted">Use the Lighthouse import at the top for report files. PageSpeed Insights opens in this tab. To keep this report open, copy the link and paste it into Safari or another browser tab.</p>
 </section>
 </div>
 <section aria-labelledby="note-title">

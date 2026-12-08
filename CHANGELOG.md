@@ -1,5 +1,10 @@
 # Changelog
 
+## v0.3.7 · 2026-12-08
+
+- Open PageSpeed Insights in the current tab to avoid mobile browser popup restrictions.
+- Add a copyable PageSpeed link with manual selection when clipboard access is unavailable.
+
 ## v0.3.6 · 2026-12-08
 
 - Expand the one-page scan with grouped contact evidence, address and opening-hours signals, form-label checks, and concrete examples of vague controls or generic headings.

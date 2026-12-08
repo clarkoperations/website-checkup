@@ -26,7 +26,7 @@ Full Audit checks titles, descriptions, explicit noindex directives, canonical l
 
 ### Mobile review and performance
 
-Select a sampled page, open it on a phone using the manual checklist, or open PageSpeed Insights with that public URL. Export a Mobile or Desktop Lighthouse report as JSON in Chrome DevTools and use the optional import panel to review lab measurements, selected accessibility findings, and the mobile screenshot when available. Matching page-level visitor data is shown separately if included. The file is read locally, not uploaded or retained. A live URL check is not required and importing does not count toward the daily live-check cap. The imported findings can be copied into a HubSpot note. The app does not provision or use a PageSpeed API key or click a prospect's menu or forms.
+Select a sampled page, open it on a phone using the manual checklist, or open PageSpeed Insights in the current tab with that public URL. To keep the report open or work around app browser restrictions, copy the PageSpeed link and paste it into another tab. If clipboard access is blocked, the link is selectable. Export a Mobile or Desktop Lighthouse report as JSON in Chrome DevTools and use the optional import panel to review lab measurements, selected accessibility findings, and the mobile screenshot when available. Matching page-level visitor data is shown separately if included. The file is read locally, not uploaded or retained. A live URL check is not required and importing does not count toward the daily live-check cap. The imported findings can be copied into a HubSpot note. The app does not provision or use a PageSpeed API key or click a prospect's menu or forms.
 
 ## Page Scan (default)
 

@@ -55,13 +55,42 @@ export function lighthouseNote(data){
 if(typeof document!=='undefined'){
   const el=id=>document.getElementById(id), select=el('deeper-page'), output=el('lighthouse-result'), file=el('lighthouse-file');
   const show=(parent,tag,text)=>{const child=document.createElement(tag);child.textContent=text;parent.append(child);return child;};
-  const psi=el('open-psi'), visit=el('open-mobile');
+  const psi=el('open-psi'), visit=el('open-mobile'), copyPsi=el('copy-psi');
+  const psiStatus=el('psi-link-status'), psiFallback=el('psi-link-text'), psiInput=el('psi-link-url');
+  let psiURL='';
+  copyPsi.addEventListener('click',async()=>{
+    const requested=psiURL;
+    if(!requested)return;
+    psiStatus.hidden=false;
+    try{
+      await navigator.clipboard.writeText(requested);
+      if(requested===psiURL)psiStatus.textContent='PageSpeed link copied.';
+    }catch{
+      if(requested!==psiURL)return;
+      psiFallback.hidden=false;
+      psiInput.focus();
+      psiInput.select();
+      psiStatus.textContent='Copy the selected link, then paste it into Safari or another tab.';
+    }
+  });
   let generation=0;
   function current(){
 
     const u=asURL(select.value);
-    for(const a of [psi,visit])a.hidden=!u;
-    if(u){visit.href=u.href;const target=new URL('https://pagespeed.web.dev/analysis');target.searchParams.set('url',u.href);psi.href=target.href;}
+    for(const item of [psi,visit,copyPsi])item.hidden=!u;
+    psiURL='';
+    if(u){
+      visit.href=u.href;
+      const target=new URL('https://pagespeed.web.dev/analysis');
+      target.searchParams.set('url',u.href);
+      psi.href=psiURL=target.href;
+    } else {
+      psi.removeAttribute('href');
+      visit.removeAttribute('href');
+    }
+    psiInput.value=psiURL;
+    psiFallback.hidden=psiStatus.hidden=true;
+    psiStatus.textContent='';
     for(const b of el('mobile-review').querySelectorAll('input[type=checkbox]'))b.checked=false;
   }
   document.addEventListener('checkup-audit-pages',event=>{
