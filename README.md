@@ -1,6 +1,10 @@
 # Clark Operations Website Checkup
 
-A private first-pass tool for turning one public site URL into a factual, editable HubSpot note. This project does not change your WordPress site and does not connect to HubSpot or send outreach.
+A first-pass tool for turning one public page URL into a factual, editable HubSpot note. The source is public; the hosted app is owner-only, and the Mac edition runs on your computer. Neither edition changes WordPress, connects to HubSpot, or sends outreach.
+
+- **Hosted edition:** see [hosted setup, current behavior, and limits](hosted/).
+- **Mac edition:** follow the steps below. The local edition uses the original simpler recommendation logic.
+- **Version history:** see [CHANGELOG.md](CHANGELOG.md).
 
 ## Run on a Mac
 
@@ -24,4 +28,3 @@ The tool does not render JavaScript or judge the real mobile layout. It skips qu
 
 This public repository contains only source and tests. Keep prospect lists, notes, and credentials out of GitHub.
 
-The separate [hosted version](hosted/) uses a private ChatGPT Site. The local Mac tool above is unchanged.
