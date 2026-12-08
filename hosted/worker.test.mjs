@@ -30,3 +30,41 @@ test('contact context, internal link filtering and honest verdicts',async()=>{
   assert.equal(report.email_count,1);
   assert.match(report.note,/HTTP 404: https:\/\/example.org\/old/);
 });
+
+test('recommendation changes with the finding and includes an evidence line',async()=>{
+  const {chooseNext}=await import('./dist/server/index.js');
+  const contact={url:'https://example.org/contact/',top:true};
+  const broken={url:'https://example.org/old/',status:404,state:'Broken'};
+  const blocked={url:contact.url,status:403,state:'Needs a manual check'};
+  const base={primary:contact,broken:[],unclear:[],profile:null,external:null,direct:false};
+  const cases=[
+    [{contactCheck:{...broken,url:contact.url},broken:[broken]},'broken-contact'],
+    [{contactCheck:blocked},'verify-contact'],
+    [{broken:[broken]},'broken-link'],
+    [{primary:null,external:{label:'Book a call'}},'external-contact'],
+    [{primary:null,direct:true},'surface-direct-contact'],
+    [{primary:null},'missing-contact'],
+    [{primary:{...contact,top:false}},'buried-contact'],
+    [{profile:{hasForm:true,direct:false}},'form-fallback'],
+    [{profile:{hasForm:false,direct:false}},'contact-page-options'],
+    [{unclear:[blocked]},'manual-link'],
+    [{profile:{hasForm:true,direct:true}},'no-obvious-fix']
+  ];
+  const actions=new Set();
+  for(const [override,kind] of cases){
+    const actual=chooseNext({...base,...override});
+    assert.equal(actual.kind,kind);assert.ok(actual.reason.length>10);actions.add(actual.action);
+  }
+  assert.equal(actions.size,cases.length);
+});
+
+test('a working same-page contact menu counts without a duplicate fetch',async()=>{
+  let total=0;
+  const net=async url=>{total++;return {status:200,url,html:'sample'};};
+  const parser=async()=>({top:new Set(['#contact']),ids:new Set(['contact']),hasForm:true,
+    links:[{href:'#contact',text:'Contact'},{href:'mailto:hi@example.org',text:'Email'}]});
+  const r=await audit(new URL('https://example.org/'),'private-tool.example.org',net,parser);
+  assert.equal(total,1);
+  assert.equal(r.contacts[0].url,'https://example.org/#contact');
+  assert.equal(r.recommendation.kind,'no-obvious-fix');
+});

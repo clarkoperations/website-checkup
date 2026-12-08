@@ -101,7 +101,7 @@ async function fetchPage(start, dnsCache, ownHost, body=false) {
 }
 
 async function parse(html) {
-  const links=[], top=new Set(); let current;
+  const links=[], top=new Set(), ids=new Set(); let current, hasForm=false;
   const nav={element(e){const href=e.getAttribute('href');if(href)top.add(href.trim());}};
   const rewriter=new HTMLRewriter().on('header a',nav).on('nav a',nav).on('a',{
     element(e){
@@ -111,25 +111,82 @@ async function parse(html) {
       current=link;links.push(link);e.onEndTag(()=>{if(current===link)current=undefined;});
     },
     text(t){if(current&&current.text.length<300)current.text+=t.text;}
-  });
+  })
+    .on('[id]',{element(e){ids.add(e.getAttribute('id'));}})
+    .on('form textarea, form input[type="file"]',{element(){hasForm=true;}})
+    .on('[data-hs-forms-root], .hbspt-form, .wpforms-container, .wpcf7, .gform_wrapper',{element(){hasForm=true;}})
+    .on('script[src], iframe[src]',{element(e){
+      const src=e.getAttribute('src')||'';
+      if(/(?:hsforms\.(?:com|net)|\/embed\/forms\/|docs\.google\.com\/forms\/)/i.test(src))hasForm=true;
+    }});
   await rewriter.transform(new Response(html,{headers:{'Content-Type':'text/html; charset=utf-8'}})).arrayBuffer();
-  return {links,top};
+  return {links,top,hasForm,ids};
+}
+
+export function chooseNext({primary, contactCheck, profile, broken, unclear, external, direct}) {
+  const result=(kind,action,reason)=>({kind,action,reason});
+  if(contactCheck?.state==='Broken') return result('broken-contact',
+    'Fix the contact link or point it to a working inquiry page.',
+    'The main contact destination returned HTTP '+contactCheck.status+': '+contactCheck.url+'.');
+  if(contactCheck?.state==='Needs a manual check') return result('verify-contact',
+    'Open the main contact link in a browser before suggesting a fix.',
+    contactCheck.status?'The checkup got HTTP '+contactCheck.status+' at '+contactCheck.url+'; that does not prove visitors are blocked.':'The tool could not confirm that '+contactCheck.url+' loads.');
+  if(broken.length) return result('broken-link',
+    'Open the flagged page in a browser. If it still fails, replace or remove the link.',
+    broken[0].url+' returned HTTP '+broken[0].status+(broken.length>1?' and '+(broken.length-1)+' other sampled link(s) also failed.':'.'));
+  if(!primary&&external) return result('external-contact',
+    'Tap the external contact or booking link on a phone and confirm it reaches the right place.',
+    'The landing page points visitors off-site for “'+external.label+'”. The destination was not checked.');
+  if(!primary&&direct) return result('surface-direct-contact',
+    'Move the existing phone or email link into the header or main menu.',
+    'A clickable contact method was found, but no dedicated on-site contact link was detected.');
+  if(!primary)return result('missing-contact',
+    'Add a clear Contact button in the main menu or near the top of the page.',
+    'No on-site contact link, clickable phone number, or email link was detected in the page HTML.');
+  if(!primary.top)return result('buried-contact',
+    'Put the existing contact link in the main menu so visitors do not have to look for it.',
+    'A contact link already exists at '+primary.url+', but it was not detected in header or navigation markup.');
+  if(profile?.hasForm&&!profile.direct&&!direct)return result('form-fallback',
+    'Add a clickable email address or phone number next to the inquiry form.',
+    'A form or form embed was detected on the contact page, but no clickable phone or email was found on either page.');
+  if(profile&&!profile.hasForm&&!profile.direct&&!direct)return result('contact-page-options',
+    'Open the contact page on a phone and make sure there is an obvious way to send an inquiry.',
+    'The contact page loads, but its HTML did not show a recognized form, clickable phone number, or email link.');
+  if(unclear.length)return result('manual-link',
+    'Open the unverified link in a browser before suggesting any changes.',
+    'The checkup could not confirm '+unclear[0].url+'; it was not counted as broken.');
+  return result('no-obvious-fix',
+    'No obvious fix from this scan. Lead with a question about how inquiries are handled rather than pitching a website repair.',
+    'A contact route was found in the header or navigation, and no sampled link returned 404 or 410.');
 }
 
 export async function audit(start, ownHost, net=fetchPage, parser=parse) {
   const cache=new Map(), page=await net(start,cache,ownHost,true);
   if(page.status<200||page.status>=300)throw Error('The page responded with HTTP '+page.status+'. No link verdicts were made.');
   let parsed;try{parsed=await parser(page.html);}catch(e){throw Error('HTML parser: '+e.name+' '+e.message);}
-  const {links,top}=parsed;
+  const {links,top,ids=new Set()}=parsed;
   const contacts=new Map(), phones=new Set(), emails=new Set(), candidates=new Map();
+  let external=null;
   for(const {href,text} of links) {
     if(/^tel:.+/i.test(href)){phones.add(href);continue;}
     if(/^mailto:.+/i.test(href)){emails.add(href.split('?')[0]);continue;}
-    if(href.startsWith('#'))continue;
-    let target;try{target=publicURL(href,page.url);}catch{continue;}
-    const url=target.href;
-    if(SITE_HOST(target)!==SITE_HOST(page.url)||url===page.url.href)continue;
-    const label=short(text), inNav=top.has(href), path=target.pathname;
+    const label=short(text), inNav=top.has(href);
+    let target, rawURL;try{rawURL=new URL(href,page.url);target=publicURL(href,page.url);}catch{continue;}
+    const url=target.href, path=target.pathname;
+    if(url===page.url.href&&rawURL.hash){
+      let section;try{section=decodeURIComponent(rawURL.hash.slice(1));}catch{continue;}
+      if(ids.has(section)&&(CONTACT.test(label)||CONTACT.test(section.replace(/[-_]/g,' ')))){
+        const anchor=rawURL.href, old=contacts.get(anchor)||{url:anchor,labels:[],top:false,anchor:true};
+        if(label&&!old.labels.includes(label)&&old.labels.length<4)old.labels.push(label);
+        old.top||=inNav;contacts.set(anchor,old);
+      }
+      continue;
+    }
+    if(SITE_HOST(target)!==SITE_HOST(page.url)){
+      if(label&&CONTACT.test(label)&&(!external||(!external.top&&inNav)))external={label,top:inNav};
+      continue;
+    }
+    if(url===page.url.href)continue;
     const isContact=CONTACT.test(label)||/\/contact(?:[-/]|$)/i.test(path);
     if(isContact){
       const old=contacts.get(url)||{url,labels:[],top:false};
@@ -140,25 +197,39 @@ export async function audit(start, ownHost, net=fetchPage, parser=parse) {
       candidates.set(url,Math.min(candidates.get(url)??3,isContact?0:inNav?1:2));
     }
   }
+  const cs=[...contacts.values()], primary=cs.find(x=>x.top)||cs[0];
+  if(primary&&!primary.anchor)candidates.set(primary.url,-1);
   const sample=[...candidates].sort((a,b)=>a[1]-b[1]).slice(0,MAX_LINKS);
-  const checks=[];
+  const checks=[];let profile=primary?.anchor?{hasForm:!!parsed.hasForm,direct:phones.size+emails.size>0}:null;
   for(let i=0;i<sample.length;i+=4){
     checks.push(...await Promise.all(sample.slice(i,i+4).map(async ([url])=>{
-      let status=null;try{status=(await net(new URL(url),cache,ownHost)).status;}catch{}
+      let status=null;
+      try{
+        const isPrimary=url===primary?.url;
+        const pageResult=await net(new URL(url),cache,ownHost,isPrimary);
+        status=pageResult.status;
+        if(isPrimary&&status>=200&&status<300&&pageResult.html){
+          try{
+            const data=await parser(pageResult.html);
+            profile={hasForm:!!data.hasForm,direct:data.links.some(x=>/^(?:mailto:|tel:).+/i.test(x.href))};
+          }catch{}
+        }
+      }catch{}
       return {url,status,state:status>=200&&status<300?'Reached':[404,410].includes(status)?'Broken':'Needs a manual check'};
     })));
   }
   const broken=checks.filter(x=>x.state==='Broken'), unclear=checks.filter(x=>x.state==='Needs a manual check');
-  const cs=[...contacts.values()], primary=cs.find(x=>x.top)||cs[0];
+  const recommendation=chooseNext({primary,contactCheck:checks.find(x=>x.url===primary?.url),profile,broken,unclear,external,direct:phones.size+emails.size>0});
   const contact=primary?((primary.labels[0]||'Contact link')+' found '+(primary.top?'in header/navigation markup':'elsewhere on the page')+': '+primary.url+'.'):'No on-site contact or consultation link detected in the page HTML.';
   const note=[
     'Website checkup: '+page.url.href, 'Contact path: '+contact,
     'Clickable contact details: '+phones.size+' phone link(s), '+emails.size+' email link(s).',
     'Links: '+checks.length+' sampled of '+candidates.size+' eligible; '+broken.length+' returned 404/410; '+unclear.length+' need a manual check.',
     ...broken.map(x=>'- HTTP '+x.status+': '+x.url),
-    'Next step: '+(broken.length?'Confirm the broken link in a browser before mentioning it.':'Check the contact path on a phone and confirm the form is usable without submitting it.')
+    'Next step: '+recommendation.action,
+    'Why: '+recommendation.reason
   ].join('\n');
-  return {page:page.url.href,contacts:cs,phone_count:phones.size,email_count:emails.size,eligible:candidates.size,checks,note};
+  return {page:page.url.href,contacts:cs,phone_count:phones.size,email_count:emails.size,eligible:candidates.size,checks,recommendation,note};
 }
 
 export default { async fetch(request, env) {
