@@ -580,3 +580,46 @@ test('a metadata-only phone or email never passes as a customer-facing contact r
   assert.match(r.note,/Business contact metadata: Business phone and email found in structured data/);
   assert.doesNotMatch(r.note,/clickable phone|clickable email/);
 });
+
+test('Page Scan leads with a useful evidence-backed action and does not invent one on a clean page',async()=>{
+  const {fullAudit}=await import('./dist/server/full-audit.mjs');
+  const url=new URL('https://example.org/'), requested=[];
+  const run=async ({links=[],robots=[],status=200,singlePage=true}={})=>fullAudit(url,'tool.test',{
+    singlePage,publicURL,net:async target=>{requested.push(target.href);return {url:target,status,html:'fixture'};},
+    parse:async()=>({links,ids:new Set(),top:new Set(),
+      seo:{title:'Residential cleaning',description:'Cleaning',canonical:[],robots,viewport:'width=device-width',lang:'en'},
+      scan:{headings:['Residential cleaning'],unlabeled:[],vague:[]}})
+  });
+  const contact=await run({links:[{href:'#quote',text:'Request a quote'}]});
+  assert.deepEqual(requested,[url.href]);
+  assert.equal(contact.focus.level,'Verify in a browser');
+  assert.equal(contact.focus.action,'Tap the flagged contact or booking button on a phone.');
+  assert.match(contact.note,/Start here \(Verify in a browser\).*\nWhy:.*#quote/);
+  assert.equal(contact.priorities.length,0);
+  const search=await run({robots:[{name:'robots',content:'noindex'}]});
+  assert.equal(search.focus.level,'Found in the page source');
+  assert.match(search.focus.action,/meant to appear in search/);
+  const clean=await run();assert.equal(clean.focus.level,'No clear priority');
+  assert.doesNotMatch(clean.note,/add (?:an? )?(?:contact|email|phone)/i);
+  const blocked=await run({status:403});assert.equal(blocked.focus.level,'Could not verify');
+  assert.match(blocked.focus.evidence,/403/);
+  assert.equal((await run({status:403,singlePage:false})).focus,null);
+});
+
+test('the report displays the Page Scan focus but hides it in Full Audit',async()=>{
+  const {runInNewContext}=await import('node:vm'),{readFileSync}=await import('node:fs');
+  const html=readFileSync(new URL('./index.html',import.meta.url),'utf8');
+  assert.match(html,/<section id="scan-focus"[^>]* hidden>/);
+  const start=html.indexOf('function showAudit('),end=html.indexOf("$('form').addEventListener",start);
+  const nodes=new Map(),make=()=>({hidden:false,children:[],replaceChildren(){this.children=[];},append(el){this.children.push(el);}});
+  const get=id=>{if(!nodes.has(id))nodes.set(id,make());return nodes.get(id);};
+  const data={singlePage:true,focus:{level:'Verify in a browser',action:'Tap the flagged button',evidence:'No target in page HTML.'},
+    page:'https://example.org/',coverage:'One page checked',checked:1,remaining:0,priorities:[],additional:[],manual:[],pages:[]};
+  const ctx={data,$:get,add(){},document:{createElement:make,dispatchEvent(){}},CustomEvent:class{}};
+  runInNewContext(html.slice(start,end)+'showAudit(data);',ctx);
+  assert.equal(get('scan-focus').hidden,false);
+  assert.equal(get('scan-focus-action').textContent,'Tap the flagged button');
+  assert.equal(get('scan-focus-evidence').textContent,'No target in page HTML.');
+  data.singlePage=false;runInNewContext('showAudit(data);',ctx);
+  assert.equal(get('scan-focus').hidden,true);
+});

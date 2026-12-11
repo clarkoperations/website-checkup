@@ -1,5 +1,10 @@
 # Changelog
 
+## v0.4.2 · 2026-12-11
+
+- Lead Page Scan and its exports with one evidence-backed next step. Separate observations from browser follow-up and state when no priority issue was found.
+- No new live requests or daily allowance use. Quick Link Check and Full Audit retain their existing flows.
+
 ## v0.4.1 · 2026-12-11
 
 - Report business phone and email found in structured data separately from on-page customer contact routes.

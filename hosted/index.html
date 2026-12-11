@@ -95,6 +95,12 @@ textarea{display:block;width:100%;min-height:12rem;resize:vertical;margin:0 0 .6
 </section>
 </div>
 <div id="audit-report" hidden>
+<section id="scan-focus" aria-labelledby="scan-focus-title" hidden>
+<h2 id="scan-focus-title">Start here</h2>
+<p><span class="tag" id="scan-focus-level"></span></p>
+<p><strong id="scan-focus-action"></strong></p>
+<p class="muted" id="scan-focus-evidence"></p>
+</section>
 <section aria-labelledby="audit-title">
 <h2 id="audit-title">Findings</h2>
 <p id="audit-target" class="audit-header"></p>
@@ -289,6 +295,12 @@ $('mode').addEventListener('change', () => {
   $('run').textContent = mode==='full'?'Run audit':mode==='quick'?'Check links':'Scan page';
 });
 function showAudit(data) {
+  $('scan-focus').hidden = !data.singlePage || !data.focus;
+  if(data.singlePage && data.focus){
+    $('scan-focus-level').textContent = data.focus.level;
+    $('scan-focus-action').textContent = data.focus.action;
+    $('scan-focus-evidence').textContent = data.focus.evidence;
+  }
   $('audit-target').textContent = data.page;
   $('audit-coverage').textContent = data.coverage;
   for (const id of ['audit-priorities','audit-more','audit-manual','audit-pages']) $(id).replaceChildren();

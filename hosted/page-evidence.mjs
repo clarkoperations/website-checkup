@@ -25,12 +25,12 @@ export function pageEvidence(parsed,url,robotsHeader='') {
     try{const u=new URL(h,url);return ['https:','http:'].includes(u.protocol)&&!u.username&&!u.password?u.href.slice(0,420):null;}catch{return null;}
   }).filter(Boolean);
   const findings=[];
-  const add=(state,title,evidence)=>findings.push({state,title,evidence});
-  if(robotsNoindex(seo.robots,robotsHeader))add('verified','Page explicitly asks not to be indexed','A robots meta directive or response header says noindex or none. Confirm this is intended before changing it.');
-  if(!title)add('verified','No page title in the HTML','The HTML head had no non-empty title. A browser script could add one later.');
+  const add=(state,title,evidence,focus)=>findings.push({state,title,evidence,...(focus?{focus}:{})});
+  if(robotsNoindex(seo.robots,robotsHeader))add('verified','Page explicitly asks not to be indexed','A robots meta directive or response header says noindex or none. Confirm this is intended before changing it.',{rank:20,action:'Check whether this page is meant to appear in search.'});
+  if(!title)add('verified','No page title in the HTML','The HTML head had no non-empty title. A browser script could add one later.',{rank:30,action:'Check the title in the browser tab before editing it.'});
   if(!description)add('manual','No meta description detected','The checked HTML did not include a populated meta description. Review this for pages intended to appear in search.');
-  if(new Set(canonical).size>1)add('verified','Conflicting canonical links','The HTML lists more than one canonical URL: '+[...new Set(canonical)].slice(0,2).join(' and ')+'.');
-  if(!seo.viewport)add('manual','No mobile viewport setting detected','The HTML did not declare a viewport. Confirm the page fits a phone screen before recommending a fix.');
+  if(new Set(canonical).size>1)add('verified','Conflicting canonical links','The HTML lists more than one canonical URL: '+[...new Set(canonical)].slice(0,2).join(' and ')+'.',{rank:25,action:'Confirm which page address search engines should use.'});
+  if(!seo.viewport)add('manual','No mobile viewport setting detected','The HTML did not declare a viewport. Confirm the page fits a phone screen before recommending a fix.',{rank:40,action:'Open this page on a phone and check whether it fits.'});
   if(!seo.lang)add('manual','Page language not declared in HTML','The checked markup did not declare a language on the html element. Confirm in the browser before publishing a finding.');
   if(seo.imagesMissingAlt)add('manual','Images need an alternative-text review',seo.imagesMissingAlt+' image(s) in the HTML lack an alt attribute. Confirm which are informative; decorative images can use an empty alt.');
   return {title,description,canonical,viewport:seo.viewport||null,findings};
@@ -197,7 +197,7 @@ export function scanEvidence(parsed,url,title) {
   const signals=parsed.scan;
   if(!signals)return null;
   const findings=[];
-  const add=(state,title,evidence,rank)=>findings.push({state,title,evidence,rank});
+  const add=(state,title,evidence,rank,action)=>findings.push({state,title,evidence,rank,...(action?{focus:{rank,action}}:{})});
   const phones=parsed.links.some(x=>/^tel:.+/i.test(x.href));
   const emails=parsed.links.some(x=>/^mailto:.+/i.test(x.href));
   const keyPage=value=>{const page=new URL(value);page.hash='';return page.href;};
@@ -224,7 +224,7 @@ export function scanEvidence(parsed,url,title) {
   if(missingTargets.size){
     const examples=[...missingTargets].slice(0,3).map(([hash,label])=>'“'+label+'” points to '+hash).join('; ');
     add('manual','Check where the contact button goes',
-      examples+'. No matching target was found in this page’s HTML. Tap it in a browser: JavaScript may open a form or add the destination.',8);
+      examples+'. No matching target was found in this page’s HTML. Tap it in a browser: JavaScript may open a form or add the destination.',8,'Tap the flagged contact or booking button on a phone.');
   }
   const routes=[
     parsed.hasForm?'form in HTML or a form embed':null,
@@ -253,7 +253,7 @@ export function scanEvidence(parsed,url,title) {
     const names={textarea:'message / long-answer field',tel:'phone field',select:'dropdown'};
     const fields=[...new Set(signals.unlabeled)].slice(0,5).map(x=>names[x]||x+' field');
     add('verified','Form fields have no label in the checked HTML',
-      signals.unlabeled.length+(signals.unlabeled.length===1?' field without':' fields without')+' a label I could verify: '+fields.join(', ')+'. Check the rendered form, then give each affected field a descriptive label.',10);
+      signals.unlabeled.length+(signals.unlabeled.length===1?' field without':' fields without')+' a label I could verify: '+fields.join(', ')+'. Check the rendered form, then give each affected field a descriptive label.',10,'Check whether the flagged form fields have clear labels in the browser.');
   }
   if(signals.vague.length){
     const kinds=[...new Set(signals.vague.map(x=>x.kind.toLowerCase()))];

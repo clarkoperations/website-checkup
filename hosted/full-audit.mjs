@@ -38,6 +38,18 @@ function sitemapIndex(xml) {
   return [...xml.matchAll(/<sitemap(?:\s[^>]*)?>\s*<loc(?:\s[^>]*)?>\s*([^<]+?)\s*<\/loc\s*>/gi)].slice(0,25).map(m=>xmlDecode(m[1]).trim());
 }
 
+export function selectScanFocus(checked,verified,manual){
+  if(!checked){
+    const evidence=verified[0]||manual[0];
+    return evidence?{level:evidence.state==='verified'?'Response observed':'Could not verify',action:'Open this page directly before recommending changes.',evidence:evidence.evidence,title:evidence.title}
+      :{level:'Could not verify',action:'No page-content recommendation yet.',evidence:'The checker could not read the page HTML.'};
+  }
+  const ranked=[...verified,...manual].filter(x=>x.focus).sort((a,b)=>a.focus.rank-b.focus.rank);
+  const lead=ranked[0];
+  return lead?{level:lead.state==='verified'?'Found in the page source':'Verify in a browser',action:lead.focus.action,evidence:lead.evidence,title:lead.title}
+    :{level:'No clear priority',action:'No priority issue found in this page’s HTML.',evidence:'Review the other findings if they apply. This scan did not test the rendered layout or form delivery.'};
+}
+
 export async function fullAudit(start,ownHost,{net,parse,publicURL,singlePage=false}) {
   const scope=siteKey(start),dns=new Map(),queue=new Map(),attempted=new Set(),landed=new Set(),pages=[],verified=[],manual=[];
   const opts={httpsOnly:true};
@@ -131,9 +143,11 @@ export async function fullAudit(start,ownHost,{net,parse,publicURL,singlePage=fa
   if(singlePage)manual.sort((a,b)=>a.priority-b.priority);
   const priorities=ranked.slice(0,3),checked=pages.filter(p=>p.state==='HTML checked').length;
   const coverage=checked?(singlePage?'The entered page had readable HTML. Links were found but were not visited.':checked+' of '+pages.length+' sampled HTTPS page(s) had readable HTML.'):'No sampled page HTML was checked. Contact paths and links were not assessed.';
+  const focus=singlePage?selectScanFocus(checked,ranked,manual):null;
   const note=[(singlePage?'Website page scan: ':'Website audit: ')+entered,coverage,
+    ...(focus?['Start here ('+focus.level+'): '+focus.action,'Why: '+focus.evidence]:[]),
     ...(singlePage?(pages[0].observations||[]).filter(x=>x.label!=='Not tested').map(x=>x.label+': '+x.evidence):[]),
     ...(priorities.length?priorities.map(f=>'- '+f.title+' at '+f.url+' — '+f.evidence):[checked?'No verified priority issues in this sample.':'No page-content verdict was made.']),
     ...(manual.length?[(singlePage?'Manual review: '+manual.map(f=>f.title).slice(0,3).join('; ')+(manual.length>3?'; plus '+(manual.length-3)+' more':'')+'. ':manual.length+' result(s) need a manual check. ')+'These are not confirmed defects.']:[])].join('\n');
-  return {page:entered,singlePage,pages,priorities,additional:ranked.slice(3),manual,coverage,sitemap,remaining:queue.size,checked,note};
+  return {page:entered,singlePage,pages,focus,priorities,additional:ranked.slice(3),manual,coverage,sitemap,remaining:queue.size,checked,note};
 }
