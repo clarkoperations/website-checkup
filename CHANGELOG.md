@@ -1,5 +1,11 @@
 # Changelog
 
+## v0.4.10 · 2026-12-11
+
+- When a response explicitly identifies a browser challenge, stop instead of analyzing it as the target page, even for HTTP 200. Do not follow or retry the challenge.
+- Distinguish challenged URLs from confirmed missing pages and other unverified results. Full Audit coverage shows readable HTML and incomplete results separately.
+- No change to request limits or check allowance.
+
 ## v0.4.9 · 2026-12-11
 
 - Page Scan identifies supported embedded maps, video players, forms, and scheduling widgets in the checked HTML, including common deferred embeds.

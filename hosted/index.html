@@ -381,10 +381,10 @@ $('form').addEventListener('submit', async event => {
     if (!data.contacts.length && !data.landingForm) add($('contacts'), 'li', 'No separate on-site contact link verified from the page HTML.');
     if (data.contactTextDetected) add($('contacts'), 'li', 'Phone or email details were detected in the page text or markup.');
     for (const item of data.contacts.slice(0, 5)) add($('contacts'), 'li',
-      `${item.labels[0] || 'Contact link'} · ${item.top ? 'header/navigation' : 'elsewhere on page'} · ${item.url}`);
+      `${item.labels[0] || 'Contact link'} · ${item.top ? 'header/navigation' : 'elsewhere on page'} · ${item.url}${item.challenge ? ' · Browser challenge instead of page content' : ''}`);
     if (!data.checks.length) add($('links'), 'li', 'No eligible on-site page links to sample.');
     for (const item of data.checks) add($('links'), 'li',
-      `${item.state}${item.status ? ' · HTTP ' + item.status : ''} · ${item.url}`);
+      `${item.state}${item.status ? ' · HTTP ' + item.status : ''} · ${item.url}${item.challenge ? ' · Browser challenge instead of page content' : ''}`);
     $('next-action').textContent = data.recommendation.action;
     $('next-reason').textContent = data.recommendation.reason;
     }

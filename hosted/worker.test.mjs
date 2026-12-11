@@ -871,3 +871,43 @@ test('embed label evidence reaches Page Scan notes without requesting any frame'
   assert.match(r.note,/Start here.*flagged embeds/);
   assert.match(r.note,/Embedded content: Recognized embeds declared in HTML: 1 video/);
 });
+
+test('a site challenge with HTTP 200 is not parsed as page content or retried',async t=>{
+  const host='https://private-tool.example.org',external=[];
+  t.mock.method(globalThis,'fetch',async raw=>{
+    const url=new URL(raw);
+    if(url.hostname==='cloudflare-dns.com')return Response.json({Status:0,Answer:url.searchParams.get('type')==='A'?[{type:1,data:'93.184.216.34'}]:[]});
+    external.push(url.href);
+    return new Response('<title>Just a moment</title><a href="/extra">Another link</a>',{headers:{'Content-Type':'text/html','cf-mitigated':'challenge'}});
+  });
+  const env={LIMITS:{prepare:()=>({bind:()=>({run:async()=>({meta:{changes:1}})})})}};
+  const run=mode=>worker.fetch(new Request(host+'/check',{method:'POST',headers:{'oai-authenticated-user-id':'owner',Origin:host,'Content-Type':'application/json'},body:JSON.stringify({url:'example.org',mode})}),env);
+  for(const mode of ['scan','full']){
+    const res=await run(mode),report=await res.json();
+    assert.equal(res.status,200);assert.equal(report.checked,0);assert.equal(report.pages[0].state,'Browser challenge');
+    assert.equal(report.priorities.length,0);
+    assert.match(report.coverage,/browser challenge instead of page content/);
+    assert.match(report.manual[0].evidence,/does not establish an outage/);
+    assert.doesNotMatch(report.note,/no page title|missing contact/i);
+  }
+  const quick=await run('quick');assert.equal(quick.status,422);assert.match((await quick.json()).error,/browser challenge/);
+  assert.deepEqual(external,Array(3).fill('https://example.org/'));
+});
+
+test('a challenge at a Quick Check contact destination is manual, not reached or broken',async()=>{
+  const url=new URL('https://example.org/');
+  const report=await audit(url,'tool.test',async target=>target.pathname==='/'?{url,status:200,html:'fixture'}:{url:target,status:200,challenge:true},
+    async()=>({top:new Set(['/contact']),links:[{href:'/contact',text:'Contact'}]}));
+  assert.equal(report.checks[0].state,'Needs a manual check');
+  assert.match(report.recommendation.reason,/browser challenge instead of the contact page/);
+  assert.match(report.note,/Browser challenge instead of page content/);
+});
+
+test('Full Audit accounts separately for readable pages, challenge responses, and other unverified content',async()=>{
+  const {fullAudit}=await import('./dist/server/full-audit.mjs');
+  const net=async url=>({url,status:url.pathname==='/sitemap.xml'?404:url.pathname==='/blocked-link'?403:200,challenge:url.pathname==='/challenge',html:url.pathname});
+  const parse=async body=>({top:new Set(),links:body==='/'?['/challenge','/blocked-link'].map(href=>({href,text:href})):[]});
+  const r=await fullAudit(new URL('https://example.org/'),'tool.test',{net,parse,publicURL});
+  assert.match(r.coverage,/1 of 3 sampled HTTPS URLs.*1 URL returned a browser challenge.*1 other URL had no page-content verdict/);
+  assert.equal(r.checked,1);
+});

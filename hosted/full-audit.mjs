@@ -94,6 +94,8 @@ export async function fullAudit(start,ownHost,{net,parse,publicURL,singlePage=fa
     const u=item.url;
     try {
       const r=await net(u,dns,ownHost,true,opts), end=r.url.href;
+      if(r.challenge)return {item,url:u.href,end,status:r.status,challenge:true,error:{state:'manual',title:'Browser challenge prevented checking the page',
+        evidence:'The site returned a browser challenge instead of the page. The checker stopped there; this does not establish an outage or missing page content.'}};
       if(r.status<200||r.status>=300)return {item,url:u.href,end,status:r.status,error:httpFinding(r.status)};
       let parsed;try{parsed=await parse(r.html,singlePage?{extended:true,scan:true}:{extended:true});}catch{return {item,url:u.href,end,status:r.status,error:{state:'manual',title:'Page markup could not be checked',evidence:'HTTPS returned a page, but the checker could not inspect its HTML.'}};}
       return {item,url:u.href,end,status:r.status,parsed,robotsHeader:r.robotsHeader};
@@ -105,7 +107,7 @@ export async function fullAudit(start,ownHost,{net,parse,publicURL,singlePage=fa
       if(r.end)landed.add(r.end);
       if(r.error)finding(r.error,r.url,r.item.source,r.item.priority);
       const signals=r.parsed?pageEvidence(r.parsed,r.end,r.robotsHeader):null;
-      if(!singlePage&&r.end)searchSamples.push({url:r.end,status:r.status,signals,priority:r.item.priority});
+      if(!singlePage&&r.end)searchSamples.push({url:r.end,status:r.status,challenge:r.challenge,signals,priority:r.item.priority});
       if(signals)for(const f of signals.findings)finding(f,r.end,r.item.source,12+r.item.priority,{groupPageEvidence:true});
       const scan=singlePage&&r.parsed?scanEvidence(r.parsed,r.end,signals.title):null;
       if(scan)for(const f of scan.findings){
@@ -113,7 +115,7 @@ export async function fullAudit(start,ownHost,{net,parse,publicURL,singlePage=fa
         finding(result,r.end,r.item.source,rank);
       }
       const direct=r.parsed?contactLinkEvidence(r.parsed.links):null;
-      pages.push({url:r.url,final:r.end,status:r.status,state:r.error?r.error.state==='verified'?'Issue found':'Not verified':'HTML checked',via:r.item.source,
+      pages.push({url:r.url,final:r.end,status:r.status,state:r.error?r.challenge?'Browser challenge':r.error.state==='verified'?'Issue found':'Not verified':'HTML checked',via:r.item.source,
         observations:scan?.observations,contactForm:r.parsed?.hasForm===true,unverifiedForm:r.parsed?.unverifiedForm===true,missingDestination:direct?missingContactDestinationText(direct.missing):'',contactDetails:!!(r.parsed?.markers?.phone||r.parsed?.markers?.email||r.parsed?.markers?.protectedEmail||direct?.phone.size||direct?.email.size),title:signals?.title||'',viewport:signals?.viewport||null,canonical:signals?.canonical||[]});
       if(!r.parsed)continue;
       for(const l of r.parsed.links.slice(0,300)){
@@ -132,8 +134,9 @@ export async function fullAudit(start,ownHost,{net,parse,publicURL,singlePage=fa
     const siteMapURL=new URL('/sitemap.xml',canonical);
     try{
       const res=await net(siteMapURL,dns,ownHost,'xml',opts);
-      if(res.status>=200&&res.status<300){
-        let paths=sitemapPages(res.html), source=res.url.href;
+      if(res.challenge)sitemap='Not read: the site returned a browser challenge';
+      else if(res.status>=200&&res.status<300){
+        let paths=sitemapPages(res.html), source=res.url.href, challengedChild=false;
         if(!paths.length){
           const children=sitemapIndex(res.html).flatMap(raw=>{
             try{
@@ -143,10 +146,11 @@ export async function fullAudit(start,ownHost,{net,parse,publicURL,singlePage=fa
           }).sort((a,b)=>Number(/page/i.test(b.pathname))-Number(/page/i.test(a.pathname)));
           if(children.length){
             const child=await net(children[0],dns,ownHost,'xml',opts);
-            if(child.status>=200&&child.status<300){paths=sitemapPages(child.html);source=child.url.href;}
+            if(child.challenge)challengedChild=true;
+            else if(child.status>=200&&child.status<300){paths=sitemapPages(child.html);source=child.url.href;}
           }
         }
-        sitemap=paths.length?'Used URLs from '+new URL(source).pathname:'No supported URL list in sitemap.xml';
+        sitemap=challengedChild?'Not read: the site returned a browser challenge':paths.length?'Used URLs from '+new URL(source).pathname:'No supported URL list in sitemap.xml';
         for(const raw of paths)add(raw,source,source,'',5);
       }else sitemap='No sitemap URL list read (HTTP '+res.status+')';
     }catch{sitemap='No sitemap URL list read';}
@@ -171,7 +175,7 @@ export async function fullAudit(start,ownHost,{net,parse,publicURL,singlePage=fa
       if(destination===p.url)continue;
       const sampled=observed.get(destination);
       if(!sampled)continue;
-      const missing=sampled.every(x=>x.status===404||x.status===410);
+      const missing=sampled.every(x=>!x.challenge&&(x.status===404||x.status===410));
       const noindex=sampled.every(x=>x.signals?.noindex===true);
       if(!missing&&!noindex)continue;
       const result=missing
@@ -203,7 +207,14 @@ export async function fullAudit(start,ownHost,{net,parse,publicURL,singlePage=fa
   const ranked=verified.sort((a,b)=>a.priority-b.priority);
   if(singlePage)manual.sort((a,b)=>a.priority-b.priority);
   const priorities=ranked.slice(0,3),checked=pages.filter(p=>p.state==='HTML checked').length;
-  const coverage=checked?(singlePage?'The entered page had readable HTML. Links were found but were not visited.':checked+' of '+pages.length+' sampled HTTPS page(s) had readable HTML.'):'No sampled page HTML was checked. Contact paths and links were not assessed.';
+  const challenges=pages.filter(p=>p.state==='Browser challenge').length;
+  const otherUnchecked=pages.length-checked-challenges;
+  const coverage=(singlePage
+    ?(checked?'The entered page had readable HTML. Links were found but were not visited.':'No sampled page HTML was checked. Contact paths and links were not assessed.')
+    :checked+' of '+pages.length+' sampled HTTPS URLs had readable page HTML.')+
+    (challenges?' '+challenges+(challenges===1?' URL returned':' URLs returned')+' a browser challenge instead of page content.':'')+
+    (!singlePage&&otherUnchecked?' '+otherUnchecked+(otherUnchecked===1?' other URL had':' other URLs had')+' no page-content verdict.':'')+
+    (!singlePage&&!checked?' Contact paths and links were not assessed.':'');
   const focus=singlePage?selectScanFocus(checked,ranked,manual):null;
   const noteFinding=f=>f.affectedPages
     ?['- '+f.title+' ('+f.affectedPages.length+' sampled pages) — '+f.evidence,...f.affectedPages.map(url=>'  '+url)]

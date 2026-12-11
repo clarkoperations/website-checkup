@@ -94,6 +94,10 @@ async function fetchPage(start, dnsCache, ownHost, body=false, {httpsOnly=false}
     if(SITE_HOST(u)!==scope || SITE_HOST(u)===ownHost) throw Error('This redirect leaves the website being checked.');
     try{await resolvePublic(u.hostname,dnsCache,signal);}catch(e){throw Error('DNS: '+e.name+' '+e.message);}
     let res;try{res=await fetch(u,{redirect:'manual',signal,headers:{Accept:'text/html,application/xhtml+xml,*/*;q=0.2','User-Agent':'ClarkOperations-WebsiteCheckup/1.0'}});}catch(e){throw Error('Website fetch: '+e.name+' '+e.message+' '+(e.code||e.cause?.code||''));}
+    if(res.headers.get('cf-mitigated')?.trim().toLowerCase()==='challenge'){
+      await res.body?.cancel();
+      return {status:res.status,url:u,challenge:true};
+    }
     if([301,302,303,307,308].includes(res.status)&&res.headers.has('Location')){
       await res.body?.cancel(); u=publicURL(res.headers.get('Location'),u);
       if(httpsOnly&&u.protocol!=='https:')throw Object.assign(Error('HTTPS redirects to HTTP'),{code:'https-downgrade'});
@@ -175,7 +179,7 @@ export function chooseNext({primary, contactCheck, profile, broken, unclear, ext
     'The main contact destination returned HTTP '+contactCheck.status+': '+contactCheck.url+'.');
   if(contactCheck?.state==='Needs a manual check') return result('verify-contact',
     'Open the main contact link in a browser before suggesting a fix.',
-    contactCheck.status?'The checkup got HTTP '+contactCheck.status+' at '+contactCheck.url+'; that does not prove visitors are blocked.':'The tool could not confirm that '+contactCheck.url+' loads.');
+    contactCheck.challenge?'The checkup received a browser challenge instead of the contact page. No visitor outage was confirmed.':contactCheck.status?'The checkup got HTTP '+contactCheck.status+' at '+contactCheck.url+'; that does not prove visitors are blocked.':'The tool could not confirm that '+contactCheck.url+' loads.');
   if(broken.length) return result('broken-link',
     'Open the flagged page in a browser. If it still fails, replace or remove the link.',
     broken[0].url+' returned HTTP '+broken[0].status+(broken.length>1?' and '+(broken.length-1)+' other sampled link(s) also failed.':'.'));
@@ -204,6 +208,7 @@ export function chooseNext({primary, contactCheck, profile, broken, unclear, ext
 
 export async function audit(start, ownHost, net=fetchPage, parser=parse) {
   const cache=new Map(), page=await net(start,cache,ownHost,true);
+  if(page.challenge)throw Error('The page responded with a browser challenge. No page or link verdicts were made.');
   if(page.status<200||page.status>=300)throw Error('The page responded with HTTP '+page.status+'. No link verdicts were made.');
   let parsed;try{parsed=await parser(page.html);}catch(e){throw Error('HTML parser: '+e.name+' '+e.message);}
   const {links,top,ids=new Set(),markers={}}=parsed;
@@ -253,6 +258,7 @@ export async function audit(start, ownHost, net=fetchPage, parser=parse) {
         const isPrimary=url===primary?.url;
         const pageResult=await net(new URL(url),cache,ownHost,isPrimary);
         status=pageResult.status;
+        if(pageResult.challenge)return {url,status,state:'Needs a manual check',challenge:true};
         if(isPrimary&&status>=200&&status<300&&pageResult.html){
           try{
             const data=await parser(pageResult.html);
@@ -275,6 +281,7 @@ export async function audit(start, ownHost, net=fetchPage, parser=parse) {
     'Contact details in landing-page text: '+(hasContactText(markers)?'detected or indicated in the markup.':'not verified; the browser may show additional information.'),
     'Links: '+checks.length+' sampled of '+candidates.size+' eligible; '+broken.length+' returned 404/410; '+unclear.length+' need a manual check.',
     ...broken.map(x=>'- HTTP '+x.status+': '+x.url),
+    ...unclear.filter(x=>x.challenge).map(x=>'- Browser challenge instead of page content: '+x.url),
     'Next step: '+recommendation.action,
     'Why: '+recommendation.reason
   ].join('\n');
