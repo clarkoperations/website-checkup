@@ -746,10 +746,12 @@ test('grouped audit findings show each affected page once in the report used for
   const nodes=new Map(),make=()=>({children:[],replaceChildren(){this.children=[];},append(el){this.children.push(el);}});
   const get=id=>{if(!nodes.has(id))nodes.set(id,make());return nodes.get(id);};
   const urls=['https://example.org/','https://example.org/contact'];
-  const data={singlePage:false,page:urls[0],checked:2,remaining:0,pages:[],additional:[],manual:[],
+  const data={singlePage:false,page:urls[0],checked:2,remaining:0,pages:[],additional:[],manual:[],contactSummary:'Inquiry form found.',
     priorities:[{title:'Zoom restricted',url:urls[0],evidence:'Zoom setting in HTML.',affectedPages:urls}]};
   const add=(el,tag,txt)=>el.append(txt);
   runInNewContext(html.slice(start,end)+'showAudit(data);',{data,$:get,add,document:{createElement:make,dispatchEvent(){}},CustomEvent:class{}});
+  assert.equal(get('audit-contact-summary').hidden,false);
+  assert.equal(get('audit-contact-summary').textContent,'Contact options: Inquiry form found.');
   assert.deepEqual(get('audit-priorities').children[0].children,['Zoom restricted','Zoom setting in HTML.','Found on 2 sampled pages:',...urls]);
 });
 
@@ -1165,4 +1167,19 @@ test('Full Audit groups repeated empty phone and email links and surfaces them w
   assert.equal(r.priorities.length,0);
   assert.deepEqual(new Set(visited),new Set([base+'/',base+'/services',base+'/contact',base+'/sitemap.xml']));
   assert.equal(visited.length,4);
+});
+
+test('Full Audit summarizes distinct customer contact routes without contacting anyone or counting redirects twice',async()=>{
+  const {fullAudit}=await import('./dist/server/full-audit.mjs'),base='https://example.org',visited=[];
+  const r=await fullAudit(new URL(base+'/'),'tool.test',{publicURL,async net(target){
+    visited.push(target.href);const dest=target.pathname==='/alias'?new URL('/contact',target):target;
+    return {url:dest,status:target.pathname==='/sitemap.xml'?404:200,html:dest.pathname};
+  },parse:async path=>({top:new Set(),hasForm:path==='/contact',unverifiedForm:path==='/details',markers:path==='/details'?{phone:true}:null,
+    links:path==='/'?[{href:'/alias',text:'About'},{href:'/contact',text:'Contact'},{href:'/details',text:'Details'},{href:'tel:+15095550123'},{href:'mailto:team@example.org'}]:[]})});
+  assert.match(r.contactSummary,/inquiry forms on 1 page; clickable phone links on 1 page; clickable email links on 1 page/);
+  assert.match(r.contactSummary,/details in text without a detected phone or email link on 1 page; forms or embeds of unclear purpose on 1 page/);
+  assert.match(r.note,/Contact options: Found in sampled HTML/);
+  assert.doesNotMatch(r.note,/5095550123|team@example/);
+  assert.deepEqual(new Set(visited),new Set(['','/alias','/contact','/details','/sitemap.xml'].map(x=>x?base+x:base+'/')));
+  assert.equal(visited.length,5);
 });

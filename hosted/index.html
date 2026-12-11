@@ -106,6 +106,7 @@ textarea{display:block;width:100%;min-height:12rem;resize:vertical;margin:0 0 .6
 <h2 id="audit-title">Findings</h2>
 <p id="audit-target" class="audit-header"></p>
 <p id="audit-coverage" class="muted"></p>
+<p id="audit-contact-summary" class="muted" hidden></p>
 <ul id="audit-priorities" class="audit-findings"></ul>
 <details id="audit-more-panel" hidden><summary>More verified findings</summary><ul id="audit-more" class="audit-findings"></ul></details>
 <details id="audit-manual-panel"><summary id="audit-manual-title">Needs manual review</summary><ul id="audit-manual" class="audit-findings"></ul></details>
@@ -306,6 +307,8 @@ function showAudit(data) {
   }
   $('audit-target').textContent = data.page;
   $('audit-coverage').textContent = data.coverage;
+  $('audit-contact-summary').hidden = data.singlePage || !data.contactSummary;
+  $('audit-contact-summary').textContent = data.contactSummary ? 'Contact options: '+data.contactSummary : '';
   for (const id of ['audit-priorities','audit-more','audit-manual','audit-pages']) $(id).replaceChildren();
   $('audit-more-panel').hidden = data.additional.length === 0;
   $('audit-manual-panel').hidden = data.singlePage && data.manual.length === 0;

@@ -4,6 +4,8 @@ This version runs as a Cloudflare Worker on an owner-private ChatGPT Site. Sign 
 
 ## What the report means
 
+- Full Audit shows which contact options were detected in the sampled HTML. It counts distinct final pages even when multiple links redirect to the same page, and distinguishes clickable phone and email links from details in text. It does not test calls, email delivery, or form submissions.
+
 - Full Audit groups repeated contact links with missing destinations or mismatched labels. An empty destination is a review item because scripts may populate it in a browser. These checks never make a call or send an email.
 
 - Full Audit is a sample, not a sitewide crawl. The report and copied note show when the 10-URL limit is reached, how many discovered URLs were left out, and whether redirects reduced the number of distinct pages inspected. Sitemap discovery is shown separately.

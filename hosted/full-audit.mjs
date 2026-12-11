@@ -65,9 +65,26 @@ export function selectAuditFocus(checked,verified,manual){
   };
 }
 
+function summarizeContact(samples){
+  if(!samples.size)return '';
+  const counts={};
+  for(const signals of samples.values())for(const kind of signals){
+    if(kind==='unverified'&&signals.has('form'))continue;
+    if(kind==='text'&&(signals.has('phone')||signals.has('email')))continue;
+    counts[kind]=(counts[kind]||0)+1;
+  }
+  const parts=[
+    ['form','inquiry forms'],['phone','clickable phone links'],['email','clickable email links'],
+    ['text','phone or email details in text without a detected phone or email link'],
+    ['unverified','forms or embeds of unclear purpose']
+  ].flatMap(([kind,label])=>counts[kind]?[label+' on '+counts[kind]+' '+(counts[kind]===1?'page':'pages')]:[]);
+  return (parts.length?'Found in sampled HTML: '+parts.join('; ')+'.':'No inquiry form, phone link, email link, or contact details were detected in the sampled HTML. Other pages or scripts may provide them.')+
+    ' No calls, emails, or form submissions were tested.';
+}
+
 export async function fullAudit(start,ownHost,{net,parse,publicURL,singlePage=false}) {
   const scope=siteKey(start),dns=new Map(),queue=new Map(),attempted=new Set(),landed=new Set(),pages=[],verified=[],manual=[];
-  const opts={httpsOnly:true}, pageFindingGroups=new Map(), searchSamples=[], inquiryOrigins=new Map();
+  const opts={httpsOnly:true}, pageFindingGroups=new Map(), searchSamples=[], inquiryOrigins=new Map(), contactSamples=new Map();
   const entered=start.href, homepage=new URL('/',start);
   function add(raw,base,source,label='',weight=4,sourceMarkup=null){
     let url;try{url=publicURL(raw,base);}catch{return;}
@@ -132,6 +149,13 @@ export async function fullAudit(start,ownHost,{net,parse,publicURL,singlePage=fa
       const direct=r.parsed?contactLinkEvidence(r.parsed.links):null;
       const missingDestination=direct?missingContactDestinationText(direct.missing):'';
       if(!singlePage&&direct){
+        const observed=contactSamples.get(r.end)||new Set();
+        if(r.parsed.hasForm)observed.add('form');
+        else if(r.parsed.unverifiedForm)observed.add('unverified');
+        if(direct.phone.size)observed.add('phone');
+        if(direct.email.size)observed.add('email');
+        if(!direct.phone.size&&!direct.email.size&&(r.parsed.markers?.phone||r.parsed.markers?.email||r.parsed.markers?.protectedEmail))observed.add('text');
+        contactSamples.set(r.end,observed);
         if(missingDestination){
           const alternative=r.parsed.hasForm||direct.phone.size||direct.email.size;
           finding({state:'manual',kind:'missing-contact-destination',title:'A phone or email link has no destination in the HTML',
@@ -284,13 +308,15 @@ export async function fullAudit(start,ownHost,{net,parse,publicURL,singlePage=fa
   const noteFinding=f=>f.affectedPages
     ?['- '+f.title+' ('+f.affectedPages.length+' sampled pages) — '+f.evidence,...f.affectedPages.map(url=>'  '+url)]
     :['- '+f.title+' at '+f.url+' — '+f.evidence];
+  const contactSummary=summarizeContact(contactSamples);
   const note=[(singlePage?'Website page scan: ':'Website audit: ')+entered,coverage,
     ...(!singlePage?['Sitemap discovery: '+sitemap+'.']:[]),
     ...(focus?['Start here ('+focus.level+'): '+focus.action,
       ...(focus.url?[(focus.affectedCount>1?'Example page: ':'Page: ')+focus.url]:[]),
       ...(singlePage||focus.level==='Verify first'?['Why: '+focus.evidence]:[])]:[]),
     ...(singlePage?(pages[0].observations||[]).filter(x=>x.label!=='Not tested').map(x=>x.label+': '+x.evidence):[]),
+    ...(contactSummary?['Contact options: '+contactSummary]:[]),
     ...(priorities.length?priorities.flatMap(noteFinding):[checked?'No verified priority issues in this sample.':'No page-content verdict was made.']),
     ...(manual.length?[(singlePage?'Manual review: '+manual.map(f=>f.title).slice(0,3).join('; ')+(manual.length>3?'; plus '+(manual.length-3)+' more':'')+'. ':manual.length+' result(s) need a manual check. ')+'These are not confirmed defects.',...(!singlePage?manual.filter(f=>f.affectedPages||['contact-label-mismatch','inquiry-home-redirect','missing-contact-destination'].includes(f.kind)).slice(0,3).flatMap(noteFinding):[])]:[])].join('\n');
-  return {page:entered,singlePage,pages,focus,priorities,additional:ranked.slice(3),manual,coverage,sitemap,remaining,checked,note};
+  return {page:entered,singlePage,pages,focus,priorities,additional:ranked.slice(3),manual,coverage,sitemap,remaining,checked,contactSummary,note};
 }

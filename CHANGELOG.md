@@ -1,5 +1,10 @@
 # Changelog
 
+## v0.4.19 · 2026-12-11
+
+- Full Audit shows a contact-options summary in the report and copied note. It distinguishes inquiry forms, clickable phone and email links, contact details in text, and forms or embeds of unclear purpose.
+- Count distinct final pages after redirects and don't include phone numbers or email addresses in the summary. No calls, emails, form submissions, extra requests, or daily checks.
+
 ## v0.4.18 · 2026-12-11
 
 - Full Audit surfaces phone and email links with missing destinations as review findings rather than only in the per-page detail. Missing destinations are more urgent when the same page contains no alternate form or dialable link.
