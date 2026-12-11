@@ -99,6 +99,7 @@ textarea{display:block;width:100%;min-height:12rem;resize:vertical;margin:0 0 .6
 <h2 id="scan-focus-title">Start here</h2>
 <p><span class="tag" id="scan-focus-level"></span></p>
 <p><strong id="scan-focus-action"></strong></p>
+<p class="muted audit-line" id="scan-focus-url" hidden></p>
 <p class="muted" id="scan-focus-evidence"></p>
 </section>
 <section aria-labelledby="audit-title">
@@ -295,8 +296,10 @@ $('mode').addEventListener('change', () => {
   $('run').textContent = mode==='full'?'Run audit':mode==='quick'?'Check links':'Scan page';
 });
 function showAudit(data) {
-  $('scan-focus').hidden = !data.singlePage || !data.focus;
-  if(data.singlePage && data.focus){
+  $('scan-focus').hidden = !data.focus;
+  $('scan-focus-url').hidden = !data.focus?.url;
+  if(data.focus){
+    $('scan-focus-url').textContent = data.focus.url?(data.focus.affectedCount>1?'Example page: ':'Page: ')+data.focus.url:'';
     $('scan-focus-level').textContent = data.focus.level;
     $('scan-focus-action').textContent = data.focus.action;
     $('scan-focus-evidence').textContent = data.focus.evidence;

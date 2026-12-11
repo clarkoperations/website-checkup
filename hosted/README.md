@@ -4,6 +4,8 @@ This version runs as a Cloudflare Worker on an owner-private ChatGPT Site. Sign 
 
 ## What the report means
 
+- Full Audit can lead with **Start here**, one next action drawn from the findings already collected. It gives the URL, labels items that need verification, and omits the panel if there’s no clear action. The full evidence remains below and goes into the report export.
+
 - All modes can flag when a phone or email link’s text contains one simple contact detail but opens a different destination. Differences are review items, not broken-link verdicts. Formatting differences, ambiguous formats, multiple email recipients, and hidden markup do not trigger the check. The report does not repeat the numbers or addresses or test whether either destination works.
 
 - Contact text and links inside templates, fallback markup, HTML hidden attributes, or matching inline hidden styles are not treated as ordinary customer routes. Page Scan can list those contact links separately without claiming whether an interactive menu reveals them. The checker does not evaluate external CSS or script behavior and does not add requests.

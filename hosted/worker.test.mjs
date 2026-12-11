@@ -603,10 +603,10 @@ test('Page Scan leads with a useful evidence-backed action and does not invent o
   assert.doesNotMatch(clean.note,/add (?:an? )?(?:contact|email|phone)/i);
   const blocked=await run({status:403});assert.equal(blocked.focus.level,'Could not verify');
   assert.match(blocked.focus.evidence,/403/);
-  assert.equal((await run({status:403,singlePage:false})).focus,null);
+  assert.equal((await run({status:403,singlePage:false})).focus.level,'Verify first');
 });
 
-test('the report displays the Page Scan focus but hides it in Full Audit',async()=>{
+test('the report displays a starting point when either mode supplies one',async()=>{
   const {runInNewContext}=await import('node:vm'),{readFileSync}=await import('node:fs');
   const html=readFileSync(new URL('./index.html',import.meta.url),'utf8');
   assert.match(html,/<section id="scan-focus"[^>]* hidden>/);
@@ -620,7 +620,11 @@ test('the report displays the Page Scan focus but hides it in Full Audit',async(
   assert.equal(get('scan-focus').hidden,false);
   assert.equal(get('scan-focus-action').textContent,'Tap the flagged button');
   assert.equal(get('scan-focus-evidence').textContent,'No target in page HTML.');
-  data.singlePage=false;runInNewContext('showAudit(data);',ctx);
+  data.singlePage=false;data.focus={level:'Evidence found',action:'Update the contact link',evidence:'The linked page returned HTTP 404.',url:'https://example.org/contact',affectedCount:1};
+  runInNewContext('showAudit(data);',ctx);
+  assert.equal(get('scan-focus').hidden,false);
+  assert.equal(get('scan-focus-url').textContent,'Page: https://example.org/contact');
+  data.focus=null;runInNewContext('showAudit(data);',ctx);
   assert.equal(get('scan-focus').hidden,true);
 });
 
@@ -995,4 +999,24 @@ test('single and full reports flag a contact label discrepancy without contactin
   const quick=await audit(url,'tool.test',net,async()=>parsed);
   assert.match(quick.labelMismatch,/1 email link.*text and destination differ/);
   assert.deepEqual(visited,[url.href]);
+});
+
+test('Full Audit leads with the observed broken inquiry path and omits the recommendation for a clean sample',async()=>{
+  const {fullAudit}=await import('./dist/server/full-audit.mjs'),url=new URL('https://example.org/'),visited=[];
+  const run=broken=>fullAudit(url,'tool.test',{publicURL,net:async target=>{
+    visited.push(target.pathname);
+    return {url:target,status:target.pathname==='/sitemap.xml'?404:broken&&target.pathname==='/contact'?404:200,html:target.pathname};
+  },parse:async path=>({top:new Set(),links:path==='/'?[{href:'/contact',text:'Contact us'}]:[],
+    seo:{title:path,description:'Business site',robots:[],canonical:[],viewport:'width=device-width',lang:'en'}})});
+  const issue=await run(true);
+  assert.equal(issue.focus.level,'Evidence found');
+  assert.equal(issue.focus.url,url.origin+'/contact');
+  assert.match(issue.focus.action,/working destination/);
+  assert.match(issue.focus.evidence,/HTTP 404/);
+  assert.match(issue.note,/Start here.*working destination.*\nPage: https:\/\/example.org\/contact/);
+  assert.deepEqual(visited,['/','/sitemap.xml','/contact']);
+  visited.length=0;
+  const clean=await run(false);
+  assert.equal(clean.focus,null);assert.doesNotMatch(clean.note,/Start here/);
+  assert.deepEqual(visited,['/','/sitemap.xml','/contact']);
 });

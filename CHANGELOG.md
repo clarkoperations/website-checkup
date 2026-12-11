@@ -1,5 +1,11 @@
 # Changelog
 
+## v0.4.13 · 2026-12-11
+
+- Full Audit shows one evidence-backed starting point, with the affected URL or an example from a grouped finding. Distinguish actions backed by observed evidence from checks to verify first.
+- Include the starting point in the copied note and PDF. Do not invent a repair for a clean sample.
+- No additional requests or check allowance changes.
+
 ## v0.4.12 · 2026-12-11
 
 - Compare simple email addresses and phone numbers in link text with their clicked destinations. Flag differences for review across Page Scan, Quick Link Check, and Full Audit without exposing the values in the report.

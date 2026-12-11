@@ -9,9 +9,9 @@ const tlsCertificate = /(?:CERT_HAS_EXPIRED|ERR_CERT_DATE_INVALID|UNABLE_TO_VERI
 
 export function auditFailure(error) {
   const msg=String(error?.message||'');
-  if (error?.code==='https-downgrade') return {state:'verified',title:'HTTPS redirects to HTTP',evidence:'The HTTPS endpoint returned a redirect to an unencrypted HTTP address; the checker did not follow it.'};
-  if (tlsMismatch.test(msg)) return {state:'verified',title:'Certificate does not match the hostname',evidence:'The HTTPS connection reported a certificate hostname mismatch.'};
-  if (tlsCertificate.test(msg)) return {state:'verified',title:'HTTPS certificate was rejected',evidence:'The HTTPS connection reported an invalid or untrusted certificate.'};
+  if (error?.code==='https-downgrade') return {state:'verified',title:'HTTPS redirects to HTTP',evidence:'The HTTPS endpoint returned a redirect to an unencrypted HTTP address; the checker did not follow it.',focus:{action:'Check the site’s redirect rules and keep the destination on HTTPS.'}};
+  if (tlsMismatch.test(msg)) return {state:'verified',title:'Certificate does not match the hostname',evidence:'The HTTPS connection reported a certificate hostname mismatch.',focus:{action:'Check that the certificate is issued for the exact hostname in the report.'}};
+  if (tlsCertificate.test(msg)) return {state:'verified',title:'HTTPS certificate was rejected',evidence:'The HTTPS connection reported an invalid or untrusted certificate.',focus:{action:'Ask the host to check the certificate and its chain for the affected hostname.'}};
   if (/^(DNS:|Only public)/i.test(msg)) return {state:'manual',title:'Public DNS could not be verified',evidence:'The checker could not confirm a public DNS address for this hostname.'};
   if (/too many redirects/i.test(msg)) return {state:'manual',title:'Redirect chain exceeded the check limit',evidence:'The checker stopped after reaching its redirect limit. Open the address in a browser to confirm where it lands.'};
   if (/redirect|special ports|credentials/i.test(msg)) return {state:'manual',title:'Redirect not followed',evidence:'The checker stopped at a redirect outside its supported URL or same-site scope.'};
@@ -20,9 +20,9 @@ export function auditFailure(error) {
 }
 
 function httpFinding(status) {
-  if(status===526) return {state:'verified',title:'Server reports an invalid SSL certificate',evidence:'The HTTPS request returned HTTP 526. The server or proxy reports a certificate validation failure; the exact certificate problem was not verified.'};
-  if(status===525) return {state:'verified',title:'Server reports an SSL handshake failure',evidence:'The HTTPS request returned HTTP 525. The server or proxy reports that its upstream TLS handshake failed.'};
-  if(status===404||status===410) return {state:'verified',title:'Page not found',evidence:'The sampled URL returned HTTP '+status+'.'};
+  if(status===526) return {state:'verified',title:'Server reports an invalid SSL certificate',evidence:'The HTTPS request returned HTTP 526. The server or proxy reports a certificate validation failure; the exact certificate problem was not verified.',focus:{action:'Ask the host to verify the origin certificate and chain before changing HTTPS settings.'}};
+  if(status===525) return {state:'verified',title:'Server reports an SSL handshake failure',evidence:'The HTTPS request returned HTTP 525. The server or proxy reports that its upstream TLS handshake failed.',focus:{action:'Ask the host to check HTTPS between the proxy and origin.'}};
+  if(status===404||status===410) return {state:'verified',title:'Page not found',evidence:'The sampled URL returned HTTP '+status+'.',focus:{action:'Confirm the address, then restore the page or update any links that point to it.'}};
   if(status>=500) return {state:'manual',title:'Server error needs a recheck',evidence:'The checker received HTTP '+status+'. A single response does not establish an ongoing outage.'};
   return {state:'manual',title:'Page could not be verified',evidence:'The checker received HTTP '+status+'. The content was not evaluated.'};
 }
@@ -48,6 +48,21 @@ export function selectScanFocus(checked,verified,manual){
   const lead=ranked[0];
   return lead?{level:lead.state==='verified'?'Found in the page source':'Verify in a browser',action:lead.focus.action,evidence:lead.evidence,title:lead.title}
     :{level:'No clear priority',action:'No priority issue found in this page’s HTML.',evidence:'Review the other findings if they apply. This scan did not test the rendered layout or form delivery.'};
+}
+
+export function selectAuditFocus(checked,verified,manual){
+  const lead=verified.find(f=>f.focus?.action)||
+    [...manual].filter(f=>f.focus?.action).sort((a,b)=>a.priority-b.priority)[0]||
+    (!checked?(verified[0]||manual[0]):null);
+  if(!lead)return null; // A clean or inconclusive sample does not need an invented fix.
+  return {
+    title:lead.title,
+    level:lead.state==='verified'?'Evidence found':'Verify first',
+    action:lead.focus?.action||'Open the reported address directly to see what a visitor gets.',
+    evidence:lead.evidence,
+    url:lead.url,
+    affectedCount:lead.affectedPages?.length??1
+  };
 }
 
 export async function fullAudit(start,ownHost,{net,parse,publicURL,singlePage=false}) {
@@ -117,7 +132,7 @@ export async function fullAudit(start,ownHost,{net,parse,publicURL,singlePage=fa
       const direct=r.parsed?contactLinkEvidence(r.parsed.links):null;
       if(!singlePage&&direct){
         const mismatch=contactLabelMismatchText(direct.mismatch);
-        if(mismatch)finding({state:'manual',kind:'contact-label-mismatch',title:'Contact link text differs from the destination',evidence:mismatch},r.end,r.item.source,9+r.item.priority);
+        if(mismatch)finding({state:'manual',kind:'contact-label-mismatch',focus:{action:'Confirm the correct phone number or email address before changing the link.'},title:'Contact link text differs from the destination',evidence:mismatch},r.end,r.item.source,9+r.item.priority);
       }
       pages.push({url:r.url,final:r.end,status:r.status,state:r.error?r.challenge?'Browser challenge':r.error.state==='verified'?'Issue found':'Not verified':'HTML checked',via:r.item.source,
         observations:scan?.observations,contactForm:r.parsed?.hasForm===true,unverifiedForm:r.parsed?.unverifiedForm===true,missingDestination:direct?missingContactDestinationText(direct.missing):'',contactDetails:!!(r.parsed?.markers?.phone||r.parsed?.markers?.email||r.parsed?.markers?.protectedEmail||direct?.phone.size||direct?.email.size),title:signals?.title||'',viewport:signals?.viewport||null,canonical:signals?.canonical||[]});
@@ -186,6 +201,7 @@ export async function fullAudit(start,ownHost,{net,parse,publicURL,singlePage=fa
         ?'returned '+[...new Set(sampled.map(x=>'HTTP '+x.status))].join(' and ')
         :'explicitly asks not to be indexed';
       finding({state:'verified',title:missing?'Preferred search URL was not found':'Preferred search URL asks not to be indexed',
+        focus:{action:'Confirm which page should appear in search, then update the preferred URL if needed.'},
         evidence:'The page declares '+destination+' as its preferred URL, but that address '+result+' in this audit. Confirm the intended page before changing the canonical tag.'},
         p.url,null,8+p.priority,{groupPageEvidence:true});
     }
@@ -206,6 +222,7 @@ export async function fullAudit(start,ownHost,{net,parse,publicURL,singlePage=fa
     f.title='Contact or booking link leads to a missing page';
     f.evidence+=' Found in the checked HTML on '+origins.size+' sampled '+(origins.size===1?'page':'pages')+': '+examples.join('; ')+(origins.size>examples.length?'; plus '+(origins.size-examples.length)+' more':'')+'.';
     f.priority=Math.min(f.priority,1);
+    f.focus={action:'Update the contact or booking link to a working destination, or restore the missing page.'};
     f.from=null; // The evidence now describes the link sources.
   }
   const ranked=verified.sort((a,b)=>a.priority-b.priority);
@@ -219,12 +236,14 @@ export async function fullAudit(start,ownHost,{net,parse,publicURL,singlePage=fa
     (challenges?' '+challenges+(challenges===1?' URL returned':' URLs returned')+' a browser challenge instead of page content.':'')+
     (!singlePage&&otherUnchecked?' '+otherUnchecked+(otherUnchecked===1?' other URL had':' other URLs had')+' no page-content verdict.':'')+
     (!singlePage&&!checked?' Contact paths and links were not assessed.':'');
-  const focus=singlePage?selectScanFocus(checked,ranked,manual):null;
+  const focus=singlePage?selectScanFocus(checked,ranked,manual):selectAuditFocus(checked,ranked,manual);
   const noteFinding=f=>f.affectedPages
     ?['- '+f.title+' ('+f.affectedPages.length+' sampled pages) — '+f.evidence,...f.affectedPages.map(url=>'  '+url)]
     :['- '+f.title+' at '+f.url+' — '+f.evidence];
   const note=[(singlePage?'Website page scan: ':'Website audit: ')+entered,coverage,
-    ...(focus?['Start here ('+focus.level+'): '+focus.action,'Why: '+focus.evidence]:[]),
+    ...(focus?['Start here ('+focus.level+'): '+focus.action,
+      ...(focus.url?[(focus.affectedCount>1?'Example page: ':'Page: ')+focus.url]:[]),
+      ...(singlePage||focus.level==='Verify first'?['Why: '+focus.evidence]:[])]:[]),
     ...(singlePage?(pages[0].observations||[]).filter(x=>x.label!=='Not tested').map(x=>x.label+': '+x.evidence):[]),
     ...(priorities.length?priorities.flatMap(noteFinding):[checked?'No verified priority issues in this sample.':'No page-content verdict was made.']),
     ...(manual.length?[(singlePage?'Manual review: '+manual.map(f=>f.title).slice(0,3).join('; ')+(manual.length>3?'; plus '+(manual.length-3)+' more':'')+'. ':manual.length+' result(s) need a manual check. ')+'These are not confirmed defects.',...(!singlePage?manual.filter(f=>f.affectedPages||f.kind==='contact-label-mismatch').slice(0,3).flatMap(noteFinding):[])]:[])].join('\n');
