@@ -144,14 +144,17 @@ export async function parse(html, {extended=false,scan=false}={}) {
     .on('a[name]',{element(e){ids.add(e.getAttribute('name'));}})
     .on('head base[href]',{element(e){if(baseHref===null)baseHref=e.getAttribute('href');}});
   const inquiry=collectInquiry(rewriter);
-  const seo={title:'',description:'',canonical:[],robots:[],viewport:'',lang:'',imagesMissingAlt:0};
+  const seo={title:'',description:'',canonical:[],robots:[],viewport:'',viewports:[],lang:'',imagesMissingAlt:0};
   if(extended){
     rewriter.on('html',{element(e){seo.lang=(e.getAttribute('lang')||'').slice(0,50).trim();}})
       .on('head title',{text(t){if(seo.title.length<400)seo.title+=t.text.slice(0,400);}})
       .on('head meta[name]',{element(e){
         const name=(e.getAttribute('name')||'').toLowerCase().trim(),content=(e.getAttribute('content')||'').slice(0,1000);
         if(name==='description'&&!seo.description)seo.description=content;
-        if(name==='viewport'&&!seo.viewport)seo.viewport=content.trim().slice(0,200);
+        if(name==='viewport'&&content.trim()){
+          if(!seo.viewport)seo.viewport=content.trim().slice(0,200);
+          if(seo.viewports.length<12)seo.viewports.push(content);
+        }
         if((name==='robots'||name==='googlebot')&&seo.robots.length<20)seo.robots.push({name,content});
       }})
       .on('head link[rel]',{element(e){

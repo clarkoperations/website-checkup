@@ -4,6 +4,8 @@ This version runs as a Cloudflare Worker on an owner-private ChatGPT Site. Sign 
 
 ## What the report means
 
+- Page Scan and Full Audit flag explicit viewport settings that can restrict mobile zoom, such as `user-scalable=no` or `maximum-scale=1.5`. The report shows the directive, not how a specific browser behaves. See [W3C's viewport zoom rule](https://www.w3.org/WAI/standards-guidelines/act/rules/b4f0c3/). No extra requests are made.
+
 - Phone and email links count only when their markup contains a plausible destination. Placeholder links are flagged for browser review, and the tool does not test if the destination connects or receives email. The added evidence uses the existing page response.
 
 - Page Scan leads with **Start here**, one next step and the evidence for it. A browser follow-up is not a confirmed defect, and the report can say no priority was found. The same summary appears in copied notes and PDF exports.

@@ -1,5 +1,11 @@
 # Changelog
 
+## v0.4.4 · 2026-12-11
+
+- Flag explicit mobile zoom restrictions in the viewport tag in Page Scan and sampled Full Audit pages.
+- Include the exact detected setting and explain that browsers may override it. This is a source check, not a rendered accessibility result.
+- No new requests, APIs, or daily checks are used.
+
 ## v0.4.3 · 2026-12-11
 
 - Distinguish phone and email links with plausible destinations from empty links and unfamiliar formats.

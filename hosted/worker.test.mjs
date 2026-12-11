@@ -662,3 +662,26 @@ test('Quick check reports an empty email button instead of counting it as clicka
   assert.match(r.note,/Contact links to review:.*without a recipient/);
   assert.doesNotMatch(r.note,/add an email/i);
 });
+
+test('viewport check recognizes explicit zoom restrictions without claiming a browser or accessibility verdict',async()=>{
+  const {viewportZoomEvidence}=await import('./dist/server/page-evidence.mjs');
+  assert.deepEqual(viewportZoomEvidence(['width=device-width; USER-SCALABLE = NO maximum-scale=1.5','maximum-scale=1.5','user-scalable=0']),['user-scalable=no','maximum-scale=1.5','user-scalable=0']);
+  assert.deepEqual(viewportZoomEvidence(['maximum-scale=yes']),['maximum-scale=yes']);
+  assert.deepEqual(viewportZoomEvidence(['width=device-width, initial-scale=1','maximum-scale=2.0, user-scalable=yes','maximum-scale=-1','maximum-scale=bogus','x-maximum-scale=1','user-scalable=no, user-scalable=yes']),[]);
+});
+
+test('Page Scan includes mobile zoom evidence in its top action using only the original page response',async()=>{
+  const {fullAudit}=await import('./dist/server/full-audit.mjs');
+  const url=new URL('https://example.org/'),visited=[];
+  const r=await fullAudit(url,'tool.test',{singlePage:true,publicURL,
+    net:async target=>{visited.push(target.href);return {url,status:200,html:'fixture'};},
+    parse:async()=>({links:[],top:new Set(),seo:{title:'Residential cleaning',description:'Book cleaning',canonical:[],robots:[],
+      viewport:'width=device-width',viewports:['width=device-width','maximum-scale=1'],lang:'en'},
+      scan:{headings:['Residential cleaning'],unlabeled:[],vague:[]}})});
+  assert.deepEqual(visited,[url.href]);
+  assert.equal(r.priorities.length,1);
+  assert.equal(r.focus.level,'Found in the page source');
+  assert.match(r.focus.evidence,/maximum-scale=1.*Some browsers override/);
+  assert.match(r.note,/Start here.*Remove the mobile zoom restriction/);
+  assert.equal(r.manual.length,0);
+});

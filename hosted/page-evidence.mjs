@@ -16,6 +16,24 @@ export function robotsNoindex(meta=[], header='') {
   }
   return false;
 }
+// Report explicit source settings, not the effective behavior of a browser.
+// https://www.w3.org/WAI/standards-guidelines/act/rules/b4f0c3/
+export function viewportZoomEvidence(viewports=[]){
+  const evidence=new Set();
+  for(const viewport of viewports.slice(0,12)){
+    const directives=new Map();
+    for(const [,property,value] of viewport.matchAll(/(?:^|[,;\s])(user-scalable|maximum-scale)\s*=\s*([^,;\s=]+)/gi)){
+      directives.set(property.toLowerCase(),value.toLowerCase());
+    }
+    const scalable=directives.get('user-scalable');
+    if(scalable==='no'||scalable==='0')evidence.add('user-scalable='+scalable);
+    const cap=directives.get('maximum-scale')||'';
+    const scale=cap==='yes'?1:/^[+]?(?:\d+(?:\.\d*)?|\.\d+)$/.test(cap)?Number(cap):NaN;
+    if(scale>0&&scale<2)evidence.add('maximum-scale='+cap);
+  }
+  return [...evidence];
+}
+
 export function pageEvidence(parsed,url,robotsHeader='') {
   const seo=parsed.seo;
   if(!seo)return {title:'',description:'',canonical:[],viewport:null,findings:[]};
@@ -31,6 +49,10 @@ export function pageEvidence(parsed,url,robotsHeader='') {
   if(!description)add('manual','No meta description detected','The checked HTML did not include a populated meta description. Review this for pages intended to appear in search.');
   if(new Set(canonical).size>1)add('verified','Conflicting canonical links','The HTML lists more than one canonical URL: '+[...new Set(canonical)].slice(0,2).join(' and ')+'.',{rank:25,action:'Confirm which page address search engines should use.'});
   if(!seo.viewport)add('manual','No mobile viewport setting detected','The HTML did not declare a viewport. Confirm the page fits a phone screen before recommending a fix.',{rank:40,action:'Open this page on a phone and check whether it fits.'});
+  const zoom=viewportZoomEvidence(seo.viewports??[seo.viewport||'']);
+  if(zoom.length)add('verified','Page HTML contains settings that can restrict mobile zoom',
+    'Found '+zoom.slice(0,3).join(' and ')+'. Some browsers override these settings. Remove the restriction where possible and verify people can enlarge text without losing content or controls.',
+    {rank:26,action:'Remove the mobile zoom restriction, then test zoom on a phone.'});
   if(!seo.lang)add('manual','Page language not declared in HTML','The checked markup did not declare a language on the html element. Confirm in the browser before publishing a finding.');
   if(seo.imagesMissingAlt)add('manual','Images need an alternative-text review',seo.imagesMissingAlt+' image(s) in the HTML lack an alt attribute. Confirm which are informative; decorative images can use an empty alt.');
   return {title,description,canonical,viewport:seo.viewport||null,findings};
