@@ -722,3 +722,39 @@ test('grouped audit findings show each affected page once in the report used for
   runInNewContext(html.slice(start,end)+'showAudit(data);',{data,$:get,add,document:{createElement:make,dispatchEvent(){}},CustomEvent:class{}});
   assert.deepEqual(get('audit-priorities').children[0].children,['Zoom restricted','Zoom setting in HTML.','Found on 2 sampled pages:',...urls]);
 });
+
+test('canonical URLs resolve against the HTML base and duplicate declarations count once',async()=>{
+  const {pageEvidence}=await import('./dist/server/page-evidence.mjs');
+  const result=pageEvidence({baseHref:'/catalog/',seo:{title:'Services',description:'Service page',robots:[],
+    canonical:['old','https://example.org/catalog/old','javascript:bad'],viewport:'width=device-width',lang:'en'}},'https://example.org/page/');
+  assert.deepEqual(result.canonical,['https://example.org/catalog/old']);
+  assert.equal(result.findings.length,0);
+});
+
+test('Full Audit cross-checks sampled canonical targets and never fetches a URL just because it was declared',async()=>{
+  const {fullAudit}=await import('./dist/server/full-audit.mjs');
+  const base='https://example.org',requests=[];
+  const declarations={'/':['/removed'],'/about':['/removed'],'/booking':['/hidden'],'/other':['/not-sampled'],'/info':['/denied'],
+    '/conflict':['/removed','/hidden'],'/fragment':['/removed#contact']};
+  const routes=['/about','/booking','/removed','/hidden','/other','/info','/denied','/conflict','/fragment'];
+  const net=async url=>{
+    requests.push(url.pathname);
+    return {url,html:url.pathname,status:{'/removed':410,'/denied':403,'/sitemap.xml':404}[url.pathname]??200,
+      robotsHeader:url.pathname==='/hidden'?'noindex':''};
+  };
+  const parse=async path=>({links:path==='/'?routes.map(href=>({href,text:href})):[],top:new Set(),seo:{
+    title:'Page '+path,description:'Service details',canonical:declarations[path]||[],robots:[],viewport:'width=device-width',lang:'en'}});
+  const r=await fullAudit(new URL(base+'/'),'tool.test',{publicURL,net,parse});
+  const found=[...r.priorities,...r.additional].filter(x=>x.title.startsWith('Preferred search URL'));
+  assert.equal(found.length,2);
+  assert.deepEqual(found.find(x=>x.title.endsWith('not found')).affectedPages,[base+'/',base+'/about']);
+  assert.match(found.find(x=>x.title.endsWith('not found')).evidence,/HTTP 410/);
+  assert.match(found.find(x=>x.title.endsWith('not to be indexed')).evidence,/hidden.*asks not to be indexed/);
+  assert.match(r.note,/Preferred search URL was not found.*2 sampled pages/);
+  assert.equal(requests.length,11);
+  assert.equal(requests.includes('/not-sampled'),false);
+  requests.length=0;
+  const single=await fullAudit(new URL(base+'/'),'tool.test',{publicURL,net,parse,singlePage:true});
+  assert.deepEqual(requests,['/']);
+  assert.equal(single.priorities.length,0);
+});

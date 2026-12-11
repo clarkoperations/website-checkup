@@ -39,15 +39,21 @@ export function pageEvidence(parsed,url,robotsHeader='') {
   if(!seo)return {title:'',description:'',canonical:[],viewport:null,findings:[]};
   const title=seo.title.replace(/\s+/g,' ').trim().slice(0,180);
   const description=seo.description.trim().slice(0,180);
-  const canonical=seo.canonical.slice(0,8).map(h=>{
-    try{const u=new URL(h,url);return ['https:','http:'].includes(u.protocol)&&!u.username&&!u.password?u.href.slice(0,420):null;}catch{return null;}
-  }).filter(Boolean);
+  let base=url;
+  if(parsed.baseHref)try{
+    const b=new URL(parsed.baseHref,url);
+    if(['https:','http:'].includes(b.protocol)&&!b.username&&!b.password)base=b.href;
+  }catch{}
+  const canonical=[...new Set(seo.canonical.slice(0,8).map(h=>{
+    try{const u=new URL(h,base);return ['https:','http:'].includes(u.protocol)&&!u.username&&!u.password&&u.href.length<=420?u.href:null;}catch{return null;}
+  }).filter(Boolean))];
+  const noindex=robotsNoindex(seo.robots,robotsHeader);
   const findings=[];
   const add=(state,title,evidence,focus)=>findings.push({state,title,evidence,...(focus?{focus}:{})});
-  if(robotsNoindex(seo.robots,robotsHeader))add('verified','Page explicitly asks not to be indexed','A robots meta directive or response header says noindex or none. Confirm this is intended before changing it.',{rank:20,action:'Check whether this page is meant to appear in search.'});
+  if(noindex)add('verified','Page explicitly asks not to be indexed','A robots meta directive or response header says noindex or none. Confirm this is intended before changing it.',{rank:20,action:'Check whether this page is meant to appear in search.'});
   if(!title)add('verified','No page title in the HTML','The HTML head had no non-empty title. A browser script could add one later.',{rank:30,action:'Check the title in the browser tab before editing it.'});
   if(!description)add('manual','No meta description detected','The checked HTML did not include a populated meta description. Review this for pages intended to appear in search.');
-  if(new Set(canonical).size>1)add('verified','Conflicting canonical links','The HTML lists more than one canonical URL: '+[...new Set(canonical)].slice(0,2).join(' and ')+'.',{rank:25,action:'Confirm which page address search engines should use.'});
+  if(canonical.length>1)add('verified','Conflicting canonical links','The HTML lists more than one canonical URL: '+canonical.slice(0,2).join(' and ')+'.',{rank:25,action:'Confirm which page address search engines should use.'});
   if(!seo.viewport)add('manual','No mobile viewport setting detected','The HTML did not declare a viewport. Confirm the page fits a phone screen before recommending a fix.',{rank:40,action:'Open this page on a phone and check whether it fits.'});
   const zoom=viewportZoomEvidence(seo.viewports??[seo.viewport||'']);
   if(zoom.length)add('verified','Page HTML contains settings that can restrict mobile zoom',
@@ -55,7 +61,7 @@ export function pageEvidence(parsed,url,robotsHeader='') {
     {rank:26,action:'Remove the mobile zoom restriction, then test zoom on a phone.'});
   if(!seo.lang)add('manual','Page language not declared in HTML','The checked markup did not declare a language on the html element. Confirm in the browser before publishing a finding.');
   if(seo.imagesMissingAlt)add('manual','Images need an alternative-text review',seo.imagesMissingAlt+' image(s) in the HTML lack an alt attribute. Confirm which are informative; decorative images can use an empty alt.');
-  return {title,description,canonical,viewport:seo.viewport||null,findings};
+  return {title,description,canonical,noindex,viewport:seo.viewport||null,findings};
 }
 
 const clean=s=>String(s||'').replace(/\s+/g,' ').trim();

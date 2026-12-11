@@ -4,6 +4,8 @@ This version runs as a Cloudflare Worker on an owner-private ChatGPT Site. Sign 
 
 ## What the report means
 
+- Full Audit cross-checks the canonical tag (the page’s preferred URL for search) against exact final URLs already sampled. It reports observed HTTP 404/410 or an explicit noindex directive at the target. It does not request new URLs, treat a blocked or unsampled target as broken, or determine what Google actually indexed. See [Google’s canonical URL guide](https://developers.google.com/search/docs/crawling-indexing/consolidate-duplicate-urls).
+
 - Full Audit groups identical HTML findings and lists every affected page in the sample. Repeated findings no longer take multiple top-priority slots. Different settings or page responses remain separate, and grouping does not imply the pages share a root cause. The report and PDF show each group; the copied summary includes priority groups and up to three grouped manual findings.
 
 - Page Scan and Full Audit flag explicit viewport settings that can restrict mobile zoom, such as `user-scalable=no` or `maximum-scale=1.5`. The report shows the directive, not how a specific browser behaves. See [W3C's viewport zoom rule](https://www.w3.org/WAI/standards-guidelines/act/rules/b4f0c3/). No extra requests are made.

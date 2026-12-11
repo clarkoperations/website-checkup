@@ -159,7 +159,7 @@ export async function parse(html, {extended=false,scan=false}={}) {
       }})
       .on('head link[rel]',{element(e){
         const href=(e.getAttribute('href')||'').trim().slice(0,1000);
-        if(href&&seo.canonical.length<8&&/\bcanonical\b/i.test(e.getAttribute('rel')||''))seo.canonical.push(href);
+        if(href&&seo.canonical.length<8&&(e.getAttribute('rel')||'').toLowerCase().split(/[\t\n\f\r ]+/).includes('canonical'))seo.canonical.push(href);
       }})
       .on('img:not([alt])',{element(){seo.imagesMissingAlt++;}});
   }

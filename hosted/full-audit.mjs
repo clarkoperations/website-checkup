@@ -52,7 +52,7 @@ export function selectScanFocus(checked,verified,manual){
 
 export async function fullAudit(start,ownHost,{net,parse,publicURL,singlePage=false}) {
   const scope=siteKey(start),dns=new Map(),queue=new Map(),attempted=new Set(),landed=new Set(),pages=[],verified=[],manual=[];
-  const opts={httpsOnly:true}, pageFindingGroups=new Map();
+  const opts={httpsOnly:true}, pageFindingGroups=new Map(), searchSamples=[];
   const entered=start.href, homepage=new URL('/',start);
   function add(raw,base,source,label='',weight=4){
     let url;try{url=publicURL(raw,base);}catch{return;}
@@ -92,6 +92,7 @@ export async function fullAudit(start,ownHost,{net,parse,publicURL,singlePage=fa
       if(r.end)landed.add(r.end);
       if(r.error)finding(r.error,r.url,r.item.source,r.item.priority);
       const signals=r.parsed?pageEvidence(r.parsed,r.end,r.robotsHeader):null;
+      if(!singlePage&&r.end)searchSamples.push({url:r.end,status:r.status,signals,priority:r.item.priority});
       if(signals)for(const f of signals.findings)finding(f,r.end,r.item.source,12+r.item.priority,{groupPageEvidence:true});
       const scan=singlePage&&r.parsed?scanEvidence(r.parsed,r.end,signals.title):null;
       if(scan)for(const f of scan.findings){
@@ -140,6 +141,32 @@ export async function fullAudit(start,ownHost,{net,parse,publicURL,singlePage=fa
       const batch=[...queue.values()].sort((a,b)=>a.priority-b.priority).slice(0,Math.min(CONCURRENCY,MAX_PAGES-attempted.size));
       await crawlBatch(batch);
       for(const u of landed)queue.delete(u);
+    }
+  }
+  // Compare exact final response URLs already observed. Canonical tags never
+  // add to the crawl queue, and an unsampled or blocked target gets no verdict.
+  if(!singlePage){
+    const observed=new Map();
+    for(const p of searchSamples){
+      const rows=observed.get(p.url)||[];
+      rows.push(p);
+      observed.set(p.url,rows);
+    }
+    for(const p of searchSamples){
+      if(!p.signals||p.signals.noindex||p.signals.canonical.length!==1)continue;
+      const [destination]=p.signals.canonical;
+      if(destination===p.url)continue;
+      const sampled=observed.get(destination);
+      if(!sampled)continue;
+      const missing=sampled.every(x=>x.status===404||x.status===410);
+      const noindex=sampled.every(x=>x.signals?.noindex===true);
+      if(!missing&&!noindex)continue;
+      const result=missing
+        ?'returned '+[...new Set(sampled.map(x=>'HTTP '+x.status))].join(' and ')
+        :'explicitly asks not to be indexed';
+      finding({state:'verified',title:missing?'Preferred search URL was not found':'Preferred search URL asks not to be indexed',
+        evidence:'The page declares '+destination+' as its preferred URL, but that address '+result+' in this audit. Confirm the intended page before changing the canonical tag.'},
+        p.url,null,8+p.priority,{groupPageEvidence:true});
     }
   }
   const titleGroups=new Map();

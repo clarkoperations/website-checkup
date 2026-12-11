@@ -1,5 +1,11 @@
 # Changelog
 
+## v0.4.6 · 2026-12-11
+
+- Cross-check each page’s declared canonical URL against responses the same Full Audit already collected. Flag sampled targets that return HTTP 404/410 or explicitly ask not to be indexed.
+- Resolve relative canonical URLs against the HTML base and deduplicate identical declarations. Never fetch a destination just because it appears in the canonical tag.
+- Unsampled and blocked targets get no verdict. No change to the crawl or check allowance.
+
 ## v0.4.5 · 2026-12-11
 
 - Group identical Full Audit HTML findings before choosing the top three priorities, and list the sampled pages under each finding.

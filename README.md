@@ -5,7 +5,8 @@ A first-pass tool for turning one public page URL into a factual, editable HubSp
 - **[Open the hosted playtest](https://clark-operations-website-checkup.foggypeony1024.chatgpt.site/)** (owner-only).
 - **Hosted edition:** see [hosted setup, current behavior, and limits](hosted/).
 - **Mac edition:** follow the steps below. The local edition uses the original simpler recommendation logic.
-- **Hosted version:** [0.4.5](VERSION). The hosted app includes a separate Full Audit mode for sampled HTTPS, redirects, availability, and basic search and accessibility evidence that groups identical page findings, plus a URL-first Page Scan and optional Lighthouse import. Page Scan checks contact routes, form labels, mobile zoom restrictions, vague calls to action, generic headings, local business signals, social-preview tags, and image sizing on one page without consuming the daily link-check and audit allowance. Add an optional observation to the HubSpot note and PDF without a live check. Completed reports open a print preview and offer a browser-generated text PDF.
+- **Hosted version:** [0.4.6](VERSION). The hosted app includes a separate Full Audit mode for sampled HTTPS, redirects, availability, and basic search and accessibility evidence that groups identical page findings, plus a URL-first Page Scan and optional Lighthouse import. Page Scan checks contact routes, form labels, mobile zoom restrictions, vague calls to action, generic headings, local business signals, social-preview tags, and image sizing on one page without consuming the daily link-check and audit allowance. Add an optional observation to the HubSpot note and PDF without a live check. Completed reports open a print preview and offer a browser-generated text PDF.
+- Full Audit also flags preferred search URLs that return 404/410 or declare noindex when those destinations are already in the sample.
 - **Version history:** see [CHANGELOG.md](CHANGELOG.md).
 
 ## Run on a Mac
