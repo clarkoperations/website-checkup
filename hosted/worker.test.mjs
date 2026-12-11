@@ -1140,3 +1140,29 @@ test('Full Audit carries scope, sitemap, and distinct destinations into the copi
   assert.doesNotMatch(scan.note,/Sitemap discovery/);
   assert.deepEqual(visited,['/']);
 });
+
+test('Full Audit groups repeated empty phone and email links and surfaces them without visiting a destination',async()=>{
+  const {fullAudit}=await import('./dist/server/full-audit.mjs'),base='https://example.org',visited=[];
+  const r=await fullAudit(new URL(base+'/'),'tool.test',{publicURL,async net(target){
+    visited.push(target.href);
+    return {url:target,status:target.pathname==='/sitemap.xml'?404:200,html:target.pathname};
+  },parse:async path=>({top:new Set(),links:[
+    ...(path==='/'?[{href:'/services',text:'Services'},{href:'/contact',text:'Contact'}]:[]),
+    ...(path==='/contact'?[{href:'mailto:hidden@example.org',labelText:'other@example.org',inactive:true}]:
+      [{href:'tel:+',text:'Call us'},{href:'mailto:?subject=Quote',text:'Email for quote'},
+       {href:'mailto:team@example.org',labelText:'hello@example.org'}])
+  ]})});
+  const missing=r.manual.filter(x=>x.kind==='missing-contact-destination');
+  const mismatch=r.manual.filter(x=>x.kind==='contact-label-mismatch');
+  assert.equal(missing.length,1);
+  assert.equal(mismatch.length,1);
+  assert.deepEqual(missing[0].affectedPages,[base+'/',base+'/services']);
+  assert.deepEqual(mismatch[0].affectedPages,missing[0].affectedPages);
+  // A real alternate mail link makes the mismatch a higher-priority review.
+  assert.match(r.focus.action,/correct phone number or email/);
+  assert.match(r.note,/without a number.*without a recipient/);
+  assert.doesNotMatch(r.note,/team@example\.org|hello@example\.org/);
+  assert.equal(r.priorities.length,0);
+  assert.deepEqual(new Set(visited),new Set([base+'/',base+'/services',base+'/contact',base+'/sitemap.xml']));
+  assert.equal(visited.length,4);
+});

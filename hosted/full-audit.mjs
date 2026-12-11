@@ -130,12 +130,19 @@ export async function fullAudit(start,ownHost,{net,parse,publicURL,singlePage=fa
         finding(result,r.end,r.item.source,rank);
       }
       const direct=r.parsed?contactLinkEvidence(r.parsed.links):null;
+      const missingDestination=direct?missingContactDestinationText(direct.missing):'';
       if(!singlePage&&direct){
+        if(missingDestination){
+          const alternative=r.parsed.hasForm||direct.phone.size||direct.email.size;
+          finding({state:'manual',kind:'missing-contact-destination',title:'A phone or email link has no destination in the HTML',
+            evidence:missingDestination,focus:{action:'Check the flagged phone or email link before relying on it as a contact path.'}},
+            r.end,r.item.source,(alternative?15:6)+r.item.priority,{groupPageEvidence:true});
+        }
         const mismatch=contactLabelMismatchText(direct.mismatch);
-        if(mismatch)finding({state:'manual',kind:'contact-label-mismatch',focus:{action:'Confirm the correct phone number or email address before changing the link.'},title:'Contact link text differs from the destination',evidence:mismatch},r.end,r.item.source,9+r.item.priority);
+        if(mismatch)finding({state:'manual',kind:'contact-label-mismatch',focus:{action:'Confirm the correct phone number or email address before changing the link.'},title:'Contact link text differs from the destination',evidence:mismatch},r.end,r.item.source,9+r.item.priority,{groupPageEvidence:true});
       }
       pages.push({url:r.url,final:r.end,status:r.status,state:r.error?r.challenge?'Browser challenge':r.error.state==='verified'?'Issue found':'Not verified':'HTML checked',via:r.item.source,
-        observations:scan?.observations,contactForm:r.parsed?.hasForm===true,unverifiedForm:r.parsed?.unverifiedForm===true,missingDestination:direct?missingContactDestinationText(direct.missing):'',contactDetails:!!(r.parsed?.markers?.phone||r.parsed?.markers?.email||r.parsed?.markers?.protectedEmail||direct?.phone.size||direct?.email.size),title:signals?.title||'',viewport:signals?.viewport||null,canonical:signals?.canonical||[]});
+        observations:scan?.observations,contactForm:r.parsed?.hasForm===true,unverifiedForm:r.parsed?.unverifiedForm===true,missingDestination,contactDetails:!!(r.parsed?.markers?.phone||r.parsed?.markers?.email||r.parsed?.markers?.protectedEmail||direct?.phone.size||direct?.email.size),title:signals?.title||'',viewport:signals?.viewport||null,canonical:signals?.canonical||[]});
       if(!r.parsed)continue;
       for(const l of r.parsed.links.slice(0,300)){
         if(l.inactive||l.href.startsWith('#'))continue;
@@ -284,6 +291,6 @@ export async function fullAudit(start,ownHost,{net,parse,publicURL,singlePage=fa
       ...(singlePage||focus.level==='Verify first'?['Why: '+focus.evidence]:[])]:[]),
     ...(singlePage?(pages[0].observations||[]).filter(x=>x.label!=='Not tested').map(x=>x.label+': '+x.evidence):[]),
     ...(priorities.length?priorities.flatMap(noteFinding):[checked?'No verified priority issues in this sample.':'No page-content verdict was made.']),
-    ...(manual.length?[(singlePage?'Manual review: '+manual.map(f=>f.title).slice(0,3).join('; ')+(manual.length>3?'; plus '+(manual.length-3)+' more':'')+'. ':manual.length+' result(s) need a manual check. ')+'These are not confirmed defects.',...(!singlePage?manual.filter(f=>f.affectedPages||['contact-label-mismatch','inquiry-home-redirect'].includes(f.kind)).slice(0,3).flatMap(noteFinding):[])]:[])].join('\n');
+    ...(manual.length?[(singlePage?'Manual review: '+manual.map(f=>f.title).slice(0,3).join('; ')+(manual.length>3?'; plus '+(manual.length-3)+' more':'')+'. ':manual.length+' result(s) need a manual check. ')+'These are not confirmed defects.',...(!singlePage?manual.filter(f=>f.affectedPages||['contact-label-mismatch','inquiry-home-redirect','missing-contact-destination'].includes(f.kind)).slice(0,3).flatMap(noteFinding):[])]:[])].join('\n');
   return {page:entered,singlePage,pages,focus,priorities,additional:ranked.slice(3),manual,coverage,sitemap,remaining,checked,note};
 }

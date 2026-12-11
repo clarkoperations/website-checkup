@@ -1,5 +1,10 @@
 # Changelog
 
+## v0.4.18 · 2026-12-11
+
+- Full Audit surfaces phone and email links with missing destinations as review findings rather than only in the per-page detail. Missing destinations are more urgent when the same page contains no alternate form or dialable link.
+- Group identical missing or mismatched contact-link findings across sampled pages. No calls, emails, or extra requests or daily checks.
+
 ## v0.4.17 · 2026-12-11
 
 - Full Audit reports when the 10-URL sampling limit is reached and how many discovered URLs were left out. When redirects end at the same page, distinguish readable responses from distinct pages.
