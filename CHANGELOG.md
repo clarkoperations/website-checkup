@@ -1,5 +1,10 @@
 # Changelog
 
+## v0.4.14 · 2026-12-11
+
+- Page Scan and Full Audit flag plain-text email or phone fields in detected inquiry forms when the HTML provides no mobile keyboard hint. Reports recommend checking on a phone, not changing validation.
+- Ignore unrelated forms and fields with explicit keyboard hints, correct field types, custom controls, or hidden or disabled markup. No forms are submitted, and no extra requests or daily checks are used.
+
 ## v0.4.13 · 2026-12-11
 
 - Full Audit shows one evidence-backed starting point, with the affected URL or an example from a grouped finding. Distinguish actions backed by observed evidence from checks to verify first.

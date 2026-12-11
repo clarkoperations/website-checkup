@@ -4,6 +4,8 @@ This version runs as a Cloudflare Worker on an owner-private ChatGPT Site. Sign 
 
 ## What the report means
 
+- Page Scan and Full Audit can flag email or phone fields in detected inquiry forms that use plain text without a keyboard hint. Check on a phone before changing the markup. The HTML [inputmode attribute](https://html.spec.whatwg.org/dev/interaction.html#input-modalities:-the-inputmode-attribute) hints the keyboard without changing validation. No form is submitted.
+
 - Full Audit can lead with **Start here**, one next action drawn from the findings already collected. It gives the URL, labels items that need verification, and omits the panel if there’s no clear action. The full evidence remains below and goes into the report export.
 
 - All modes can flag when a phone or email link’s text contains one simple contact detail but opens a different destination. Differences are review items, not broken-link verdicts. Formatting differences, ambiguous formats, multiple email recipients, and hidden markup do not trigger the check. The report does not repeat the numbers or addresses or test whether either destination works.

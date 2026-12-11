@@ -484,6 +484,32 @@ test('form collection distinguishes visible inquiry fields from a bare embed and
   const hiddenEnd=hidden.emit('form','form',{id:'contact'});
   hidden.emit(fields,'input',{type:'email'});hidden.emit(fields,'textarea');hidden.emit(fields,'button');hiddenEnd();close();
   assert.deepEqual(hidden.result(),{hasForm:false,unverifiedForm:false});
+  const plain=fixture(),plainEnd=plain.emit('form','form',{id:'request-quote'});
+  plain.emit(fields,'input',{name:'yourEmail'});
+  plain.emit(fields,'input',{autocomplete:'section-quote tel'});
+  plain.emit(fields,'button');plainEnd();
+  assert.deepEqual(plain.result(),{hasForm:true,unverifiedForm:false,inquiryKeyboard:['email','phone numbers']});
+  const exclusions=fixture(),excludeEnd=exclusions.emit('form','form',{id:'contact'});
+  exclusions.emit(fields,'input',{name:'email',type:'email'});
+  exclusions.emit(fields,'input',{name:'telephone',type:'tel'});
+  exclusions.emit(fields,'input',{name:'email',inputmode:'email'});
+  exclusions.emit(fields,'input',{name:'phone',inputmode:'numeric'});
+  exclusions.emit(fields,'input',{name:'email',disabled:''});
+  exclusions.emit(fields,'input',{name:'phone',hidden:''});
+  exclusions.emit(fields,'input',{name:'phone',list:'choices'});
+  exclusions.emit(fields,'input',{name:'email',readonly:''});
+  exclusions.emit(fields,'input',{name:'email',form:'another-form'});
+  exclusions.emit(fields,'input',{name:'phone',role:'combobox'});
+  exclusions.emit(fields,'input',{name:'phone',placeholder:'Email address'});
+  exclusions.emit(fields,'input',{name:'phone_extension'});
+  const groupEnd=exclusions.emit('fieldset[disabled]','fieldset',{disabled:''});
+  exclusions.emit(fields,'input',{name:'phone'});groupEnd();
+  exclusions.emit(fields,'textarea');
+  exclusions.emit(fields,'button');excludeEnd();
+  const newsEnd=exclusions.emit('form','form',{id:'newsletter'});
+  exclusions.emit(fields,'input',{name:'email'});exclusions.emit(fields,'button');newsEnd();
+  assert.deepEqual(exclusions.result(),{hasForm:true,unverifiedForm:false});
+
 });
 
 test('share-preview and image-sizing evidence use the same one-page request and are not defects',async()=>{
@@ -1018,5 +1044,25 @@ test('Full Audit leads with the observed broken inquiry path and omits the recom
   visited.length=0;
   const clean=await run(false);
   assert.equal(clean.focus,null);assert.doesNotMatch(clean.note,/Start here/);
+  assert.deepEqual(visited,['/','/sitemap.xml','/contact']);
+});
+
+test('Page Scan and Full Audit flag mobile inquiry keyboards using only the existing HTML responses',async()=>{
+  const {fullAudit}=await import('./dist/server/full-audit.mjs'),url=new URL('https://example.org/'),visited=[];
+  const run=singlePage=>fullAudit(url,'tool.test',{singlePage,publicURL,net:async target=>{
+    visited.push(target.pathname);
+    return {url:target,status:target.pathname==='/sitemap.xml'?404:200,html:target.pathname};
+  },parse:async path=>({top:new Set(),links:path==='/'?[{href:'/contact',text:'Contact'}]:[],
+    hasForm:true,inquiryKeyboard:['email','phone numbers'],
+    seo:{title:'House cleaning',description:'Business site',robots:[],canonical:[],viewport:'width=device-width',lang:'en'}})});
+  const page=await run(true);
+  assert.equal(page.focus.level,'Verify in a browser');
+  assert.match(page.note,/inputmode=email and inputmode=tel/);
+  assert.deepEqual(visited,['/']);
+  visited.length=0;
+  const full=await run(false);
+  assert.equal(full.focus.level,'Verify first');
+  assert.equal(full.focus.affectedCount,2);
+  assert.equal(full.manual.filter(f=>f.title==='Check mobile keyboards on inquiry forms').length,1);
   assert.deepEqual(visited,['/','/sitemap.xml','/contact']);
 });

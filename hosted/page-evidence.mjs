@@ -61,6 +61,10 @@ export function pageEvidence(parsed,url,robotsHeader='') {
     {rank:26,action:'Remove the mobile zoom restriction, then test zoom on a phone.'});
   if(!seo.lang)add('manual','Page language not declared in HTML','The checked markup did not declare a language on the html element. Confirm in the browser before publishing a finding.');
   if(seo.imagesMissingAlt)add('manual','Images need an alternative-text review',seo.imagesMissingAlt+' image(s) in the HTML lack an alt attribute. Confirm which are informative; decorative images can use an empty alt.');
+  const keyboard=parsed.inquiryKeyboard||[];
+  if(keyboard.length)add('manual','Check mobile keyboards on inquiry forms',
+    'The checked HTML uses plain text fields for '+keyboard.join(' and ')+' without a keyboard hint. Verify on a phone. If confirmed, use '+keyboard.map(kind=>kind==='email'?'inputmode=email':'inputmode=tel').join(' and ')+' to hint the keyboard without changing validation.',
+    {rank:18,action:'Tap the flagged inquiry fields on a phone and check whether the keyboard makes them easy to fill in.'});
   return {title,description,canonical,noindex,viewport:seo.viewport||null,findings};
 }
 
@@ -79,19 +83,36 @@ export function classifyInquiry({hint='',reply=false,message=false,submit=false,
   if(submit&&reply&&(message||inquiryHint.test(name)))return 'inquiry';
   return 'unverified';
 }
+// Report only explicit field identifiers; do not guess from general form copy.
+function inquiryKeyboardField(e,type){
+  if(e.tagName!=='input'||type!=='text'||e.hasAttribute('readonly')||e.hasAttribute('form')||
+    e.hasAttribute('inputmode')||e.hasAttribute('role')||e.hasAttribute('list'))return null;
+  const attrs=['name','id','aria-label','placeholder'].map(k=>hintWords(e.getAttribute(k)).toLowerCase());
+  const auto=tokens(e.getAttribute('autocomplete')).at(-1);
+  const email=auto==='email'||attrs.some(s=>/^(?:(?:your|contact|reply) )?e ?mail(?: address)?$/.test(s));
+  const phone=auto==='tel'||attrs.some(s=>/^(?:(?:your|contact|mobile|cell) )?(?:phone|telephone|tel)(?: number)?$/.test(s));
+  return email===phone?null:email?'email':'phone numbers';
+}
 export function collectInquiry(rewriter){
-  let current=null, embed=false, found=false, uncertain=false, hiddenDepth=0;
+  let current=null, embed=false, found=false, uncertain=false, hiddenDepth=0, disabledDepth=0;
+  const keyboard=new Set();
   rewriter.on('template, noscript, [hidden], [aria-hidden], [style]',{element(e){
     if(!['template','noscript'].includes(e.tagName)&&visible(e))return;
     try{if(e.canHaveContent===false)return;e.onEndTag(()=>{hiddenDepth--;});hiddenDepth++;}catch{}
   }})
+    .on('fieldset[disabled]',{element(e){e.onEndTag(()=>{disabledDepth--;});disabledDepth++;}})
     .on('form',{element(e){
       if(hiddenDepth||!visible(e))return;
-      const form={hint:['id','name','aria-label','title','action'].map(k=>e.getAttribute(k)||'').join(' ').slice(0,700)};
-      current=form;e.onEndTag(()=>{if(current===form)current=null;const type=classifyInquiry(form);found||=type==='inquiry';uncertain||=type==='unverified';});
+      const form={keyboard:new Set(),hint:['id','name','aria-label','title','action'].map(k=>e.getAttribute(k)||'').join(' ').slice(0,700)};
+      current=form;e.onEndTag(()=>{
+        if(current===form)current=null;
+        const type=classifyInquiry(form);
+        if(type==='inquiry')for(const kind of form.keyboard)keyboard.add(kind);
+        found||=type==='inquiry';uncertain||=type==='unverified';
+      });
     }})
     .on('form input, form textarea, form button',{element(e){
-      if(!current||hiddenDepth||!visible(e)||e.hasAttribute('disabled'))return;
+      if(!current||hiddenDepth||disabledDepth||!visible(e)||e.hasAttribute('disabled'))return;
       const type=(e.getAttribute('type')||(e.tagName==='button'?'submit':'text')).toLowerCase();
       if(type==='hidden')return;
       const name=hintWords(['name','id','autocomplete','aria-label','placeholder'].map(k=>e.getAttribute(k)||'').join(' '));
@@ -99,6 +120,8 @@ export function collectInquiry(rewriter){
       current.message||=e.tagName==='textarea';
       current.submit||=type==='submit'||type==='image';
       current.password||=type==='password';
+      const keyboardKind=inquiryKeyboardField(e,type);
+      if(keyboardKind)current.keyboard.add(keyboardKind);
     }})
     .on('[data-hs-forms-root], .hbspt-form, .wpforms-container, .wpcf7, .gform_wrapper, iframe[src]',{element(e){
       if(hiddenDepth||!visible(e))return;
@@ -106,7 +129,7 @@ export function collectInquiry(rewriter){
       const src=e.getAttribute('src')||'';
       try{const url=new URL(src,'https://invalid.example/');if(/(?:^|\.)hsforms\.(?:com|net)$/i.test(url.hostname)||url.hostname==='docs.google.com'&&url.pathname.startsWith('/forms/'))embed=true;}catch{}
     }});
-  return ()=>({hasForm:found,unverifiedForm:!found&&(embed||uncertain)});
+  return ()=>({hasForm:found,unverifiedForm:!found&&(embed||uncertain),...(keyboard.size?{inquiryKeyboard:['email','phone numbers'].filter(kind=>keyboard.has(kind))}:{})});
 }
 function capture(target,t,limit=240){
   if(target.text.length<limit)target.text+=t.text.slice(0,limit-target.text.length);
