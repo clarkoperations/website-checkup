@@ -956,3 +956,43 @@ test('hidden contact links do not become reachable routes or crawl targets',asyn
   await fullAudit(url,'tool.test',{publicURL,net,parse:async()=>parsed});
   assert.deepEqual(visited,[url.href,url.origin+'/sitemap.xml']);
 });
+
+test('contact link comparison flags only unambiguous label mismatches and ignores formatting, hidden links, and aliases that cannot be compared',async()=>{
+  const {contactLinkEvidence}=await import('./dist/server/page-evidence.mjs');
+  const links=[
+    {href:'tel:+15095550123',labelText:'(509) 555-0124'},
+    {href:'tel:+15095550123',labelText:'(509) 555-0123'},
+    {href:'tel:1-800-FLOWERS',labelText:'1 (800) 555-0123'},
+    {href:'tel:5550123;phone-context=+1-509',labelText:'(509) 555-0123'},
+    {href:'tel:+442079460958',labelText:'020 7946 0958'},
+    {href:'mailto:service%40example.org?subject=Quote',labelText:'hello&#64;example.org'},
+    {href:'mailto:Hello@example.org',labelText:'HELLO@example.ORG'},
+    {href:'mailto:other@example.org?cc=display@example.org',labelText:'display@example.org'},
+    {href:'mailto:a@example.org,b@example.org',labelText:'a@example.org'},
+    {href:'mailto:hidden@example.org',labelText:'other@example.org',inactive:true},
+    {href:'mailto:hidden@example.org',text:'ariaonly@example.org'}
+  ];
+  const evidence=contactLinkEvidence(links);
+  assert.deepEqual(evidence.mismatch,{phone:1,email:1});
+  assert.equal(evidence.inactive,1);
+});
+
+test('single and full reports flag a contact label discrepancy without contacting either destination',async()=>{
+  const {fullAudit}=await import('./dist/server/full-audit.mjs'),url=new URL('https://example.org/'),visited=[];
+  const parsed={top:new Set(),links:[{href:'mailto:service@example.org',labelText:'hello@example.org'}],
+    seo:{title:'House cleaning',description:'Local service',canonical:[],robots:[],viewport:'width=device-width',lang:'en'},scan:{vague:[],unlabeled:[],headings:[]}};
+  const net=async target=>{visited.push(target.href);return {url:target,status:target.pathname==='/sitemap.xml'?404:200,html:'fixture'};};
+  const scan=await fullAudit(url,'tool.test',{singlePage:true,publicURL,net,parse:async()=>parsed});
+  assert.equal(scan.focus.level,'Verify in a browser');
+  assert.match(scan.note,/Start here.*intended phone number or email/);
+  assert.doesNotMatch(scan.note,/hello@example|service@example/);
+  assert.deepEqual(visited,[url.href]);
+  visited.length=0;
+  const full=await fullAudit(url,'tool.test',{publicURL,net,parse:async()=>parsed});
+  assert.match(full.note,/Contact link text differs from the destination/);
+  assert.deepEqual(visited,[url.href,url.origin+'/sitemap.xml']);
+  visited.length=0;
+  const quick=await audit(url,'tool.test',net,async()=>parsed);
+  assert.match(quick.labelMismatch,/1 email link.*text and destination differ/);
+  assert.deepEqual(visited,[url.href]);
+});

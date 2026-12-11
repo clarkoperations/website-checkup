@@ -267,12 +267,45 @@ export function contactLinkDestination(href=''){
   return plausible.length?result('present',[...new Set(plausible)].sort().join(',')):result('unverified');
 }
 
+// Compare only simple, unambiguous labels. No addresses are returned in the
+// report, and no call or email is sent. See RFC 3966 and RFC 6068.
+function contactLabelMismatch(link,result){
+  if(!result||result.state!=='present'||!link.labelText)return false;
+  const label=clean(link.labelText.replace(/&(?:nbsp|commat|period);|&#(?:64|160);/gi,entity=>
+    /commat|64/i.test(entity)?'@':/period/i.test(entity)?'.':' '));
+  if(result.kind==='email'){
+    const plain=/^[a-z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-z0-9-]+(?:\.[a-z0-9-]+)+$/i;
+    const query=new URLSearchParams(link.href.split('?').slice(1).join('?'));
+    if([...query.keys()].some(k=>/^(?:to|cc|bcc)$/i.test(k)))return false;
+    return plain.test(label)&&plain.test(result.key)&&label.toLowerCase()!==result.key.toLowerCase();
+  }
+  const number=value=>{
+    if(!/^(?:\+?\d|\()[0-9() .-]+$/.test(value))return '';
+    const digits=value.replace(/\D/g,'');
+    if(value.startsWith('+'))return /^[1-9]\d{7,14}$/.test(digits)?'+'+digits:'';
+    if(/^(?:1)?[2-9]\d{2}[2-9]\d{6}$/.test(digits))return '+1'+digits.slice(-10);
+    return '';
+  };
+  const shown=number(label),destination=number(result.key);
+  if(!shown||!destination||shown===destination)return false;
+  if(label.startsWith('+')!==result.key.startsWith('+')&&(!shown.startsWith('+1')||!destination.startsWith('+1')))return false;
+  return true;
+}
+
+export function contactLabelMismatchText(counts){
+  const parts=[counts.phone&&counts.phone+' phone link'+(counts.phone===1?'':'s'),counts.email&&counts.email+' email link'+(counts.email===1?'':'s')].filter(Boolean);
+  return parts.length?'For '+parts.join(' and ')+', the text and destination differ in the checked HTML. Confirm whether the difference is intentional before editing; no call or email was made.':'';
+}
+
 export function contactLinkEvidence(links=[]){
-  const found={phone:new Set(),email:new Set(),missing:{phone:0,email:0},unverified:0,inactive:0};
+  const found={phone:new Set(),email:new Set(),missing:{phone:0,email:0},mismatch:{phone:0,email:0},unverified:0,inactive:0};
   for(const link of links){
     const result=contactLinkDestination(link.href);
     if(link.inactive){if(result?.state==='present')found.inactive++;continue;}
-    if(result?.state==='present')found[result.kind].add(result.key);
+    if(result?.state==='present'){
+      found[result.kind].add(result.key);
+      if(contactLabelMismatch(link,result))found.mismatch[result.kind]++;
+    }
     else if(result?.state==='missing')found.missing[result.kind]++;
     else if(result?.state==='unverified')found.unverified++;
   }
@@ -357,6 +390,9 @@ export function scanEvidence(parsed,url,title) {
   const missingContact=missingContactDestinationText(links.missing);
   if(missingContact)add('manual','A phone or email link has no destination in the HTML',
     missingContact,7,routes.length?null:'Check the flagged phone or email link before relying on it as a contact path.');
+  const mismatch=contactLabelMismatchText(links.mismatch);
+  if(mismatch)add('manual','Contact link text differs from the destination',mismatch,9,
+    'Confirm the intended phone number or email address for the flagged links.');
   const observations=[
     {label:'Can customers reach you?',evidence:routes.length?'Found '+routes.join(', ')+'. No call, email, or form submission was tested.':'No contact route verified from this page’s HTML. Check the rendered page and mobile menu before recommending a change.'},
     {label:'Location',evidence:signals.location?'Street address detected in '+signals.location+'.':'Street address not verified here. Not every business should publish one.'},

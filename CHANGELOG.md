@@ -1,5 +1,11 @@
 # Changelog
 
+## v0.4.12 · 2026-12-11
+
+- Compare simple email addresses and phone numbers in link text with their clicked destinations. Flag differences for review across Page Scan, Quick Link Check, and Full Audit without exposing the values in the report.
+- Equivalent phone formatting, ambiguous recipients and numbering formats, and links hidden in the source do not trigger this comparison.
+- No calls, emails, network requests, or daily checks are added.
+
 ## v0.4.11 · 2026-12-11
 
 - Exclude contact text and clickable links in templates, fallback markup, and explicitly hidden HTML from ordinary contact evidence. Page Scan reports hidden contact links separately because a menu or script may reveal them.

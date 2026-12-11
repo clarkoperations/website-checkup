@@ -1,4 +1,4 @@
-import {pageEvidence,scanEvidence,contactLinkEvidence,missingContactDestinationText,isInquiryLink} from './page-evidence.mjs';
+import {pageEvidence,scanEvidence,contactLinkEvidence,missingContactDestinationText,isInquiryLink,contactLabelMismatchText} from './page-evidence.mjs';
 const MAX_PAGES = 10;
 const CONCURRENCY = 3;
 const IMPORTANT = /\b(contact|consultation|quote|booking|book|appointments?|services?|shop|products?|about)\b/i;
@@ -115,6 +115,10 @@ export async function fullAudit(start,ownHost,{net,parse,publicURL,singlePage=fa
         finding(result,r.end,r.item.source,rank);
       }
       const direct=r.parsed?contactLinkEvidence(r.parsed.links):null;
+      if(!singlePage&&direct){
+        const mismatch=contactLabelMismatchText(direct.mismatch);
+        if(mismatch)finding({state:'manual',kind:'contact-label-mismatch',title:'Contact link text differs from the destination',evidence:mismatch},r.end,r.item.source,9+r.item.priority);
+      }
       pages.push({url:r.url,final:r.end,status:r.status,state:r.error?r.challenge?'Browser challenge':r.error.state==='verified'?'Issue found':'Not verified':'HTML checked',via:r.item.source,
         observations:scan?.observations,contactForm:r.parsed?.hasForm===true,unverifiedForm:r.parsed?.unverifiedForm===true,missingDestination:direct?missingContactDestinationText(direct.missing):'',contactDetails:!!(r.parsed?.markers?.phone||r.parsed?.markers?.email||r.parsed?.markers?.protectedEmail||direct?.phone.size||direct?.email.size),title:signals?.title||'',viewport:signals?.viewport||null,canonical:signals?.canonical||[]});
       if(!r.parsed)continue;
@@ -223,6 +227,6 @@ export async function fullAudit(start,ownHost,{net,parse,publicURL,singlePage=fa
     ...(focus?['Start here ('+focus.level+'): '+focus.action,'Why: '+focus.evidence]:[]),
     ...(singlePage?(pages[0].observations||[]).filter(x=>x.label!=='Not tested').map(x=>x.label+': '+x.evidence):[]),
     ...(priorities.length?priorities.flatMap(noteFinding):[checked?'No verified priority issues in this sample.':'No page-content verdict was made.']),
-    ...(manual.length?[(singlePage?'Manual review: '+manual.map(f=>f.title).slice(0,3).join('; ')+(manual.length>3?'; plus '+(manual.length-3)+' more':'')+'. ':manual.length+' result(s) need a manual check. ')+'These are not confirmed defects.',...(!singlePage?manual.filter(f=>f.affectedPages).slice(0,3).flatMap(noteFinding):[])]:[])].join('\n');
+    ...(manual.length?[(singlePage?'Manual review: '+manual.map(f=>f.title).slice(0,3).join('; ')+(manual.length>3?'; plus '+(manual.length-3)+' more':'')+'. ':manual.length+' result(s) need a manual check. ')+'These are not confirmed defects.',...(!singlePage?manual.filter(f=>f.affectedPages||f.kind==='contact-label-mismatch').slice(0,3).flatMap(noteFinding):[])]:[])].join('\n');
   return {page:entered,singlePage,pages,focus,priorities,additional:ranked.slice(3),manual,coverage,sitemap,remaining:queue.size,checked,note};
 }

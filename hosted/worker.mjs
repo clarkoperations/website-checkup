@@ -1,4 +1,4 @@
-import {collectScan,collectInquiry,contactLinkEvidence,missingContactDestinationText} from './page-evidence.mjs';
+import {collectScan,collectInquiry,contactLinkEvidence,missingContactDestinationText,contactLabelMismatchText} from './page-evidence.mjs';
 import HTML from './html.mjs';
 import LIGHTHOUSE from './lighthouse-script.mjs';
 import {fullAudit} from './full-audit.mjs';
@@ -157,7 +157,7 @@ export function collectContactMarkup(rewriter){
     if(depth||isContactHidden(e))return;
     protectedEmail||=e.hasAttribute('data-cfemail')||(e.getAttribute('href')||'').includes('/cdn-cgi/l/email-protection');
   }}).onDocument({text(t){if(!depth&&t.text)chunks.push(t.text);}});
-  return {inactive:e=>depth>0||isContactHidden(e),markers:()=>contactMarkers(chunks.join(''),protectedEmail)};
+  return {inactive:e=>depth>0||(e?isContactHidden(e):false),markers:()=>contactMarkers(chunks.join(''),protectedEmail)};
 }
 
 export async function parse(html, {extended=false,scan=false}={}) {
@@ -169,10 +169,14 @@ export async function parse(html, {extended=false,scan=false}={}) {
     element(e){
       const href=(e.getAttribute('href')||'').trim();
       if(!href || e.hasAttribute('download')) {current=undefined;return;}
-      const link={href,text:e.getAttribute('aria-label')||'',inactive:sourceContact.inactive(e)};
+      const link={href,text:e.getAttribute('aria-label')||'',labelText:'',inactive:sourceContact.inactive(e)};
       current=link;links.push(link);e.onEndTag(()=>{if(current===link)current=undefined;});
     },
-    text(t){if(current&&current.text.length<300)current.text+=t.text;}
+    text(t){
+      if(!current)return;
+      if(current.text.length<300)current.text+=t.text.slice(0,300-current.text.length);
+      if(!sourceContact.inactive()&&current.labelText.length<300)current.labelText+=t.text.slice(0,300-current.labelText.length);
+    }
   })
     .on('[id]',{element(e){ids.add(e.getAttribute('id'));}})
     .on('a[name]',{element(e){ids.add(e.getAttribute('name'));}})
@@ -243,8 +247,8 @@ export async function audit(start, ownHost, net=fetchPage, parser=parse) {
   let parsed;try{parsed=await parser(page.html);}catch(e){throw Error('HTML parser: '+e.name+' '+e.message);}
   const {links,top,ids=new Set(),markers={}}=parsed;
   const contacts=new Map(), candidates=new Map();
-  const {phone:phones,email:emails,missing,inactive}=contactLinkEvidence(links);
-  const missingDestination=missingContactDestinationText(missing);
+  const {phone:phones,email:emails,missing,inactive,mismatch}=contactLinkEvidence(links);
+  const missingDestination=missingContactDestinationText(missing), labelMismatch=contactLabelMismatchText(mismatch);
   let external=null;
   for(const {href,text,inactive} of links) {
     if(inactive)continue;
@@ -308,6 +312,7 @@ export async function audit(start, ownHost, net=fetchPage, parser=parse) {
     'Website checkup: '+page.url.href, 'Contact path: '+contact,
     ...(parsed.unverifiedForm&&!landingForm?['A form or embed was detected, but its purpose needs browser review.']:[]),
     ...(missingDestination?['Contact links to review: '+missingDestination]:[]),
+    ...(labelMismatch?['Contact link labels to review: '+labelMismatch]:[]),
     ...(inactive?['Phone or email links in hidden markup were not counted as customer routes. A menu or script may reveal them.']:[]),
     'Clickable details on landing page: '+phones.size+' phone link(s), '+emails.size+' email link(s).',
     'Contact details in landing-page text: '+(hasContactText(markers)?'detected or indicated in the markup.':'not verified; the browser may show additional information.'),
@@ -317,7 +322,7 @@ export async function audit(start, ownHost, net=fetchPage, parser=parse) {
     'Next step: '+recommendation.action,
     'Why: '+recommendation.reason
   ].join('\n');
-  return {page:page.url.href,contacts:cs,phone_count:phones.size,email_count:emails.size,eligible:candidates.size,checks,recommendation,contactTextDetected:hasContactText(markers),landingForm,unverifiedForm:!!parsed.unverifiedForm,missingDestination,note};
+  return {page:page.url.href,contacts:cs,phone_count:phones.size,email_count:emails.size,eligible:candidates.size,checks,recommendation,contactTextDetected:hasContactText(markers),landingForm,unverifiedForm:!!parsed.unverifiedForm,missingDestination,labelMismatch,note};
 }
 
 export default { async fetch(request, env) {
