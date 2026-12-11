@@ -136,20 +136,7 @@ export function collectScan(rewriter,html) {
       },text(t){if(ld)capture(ld,t,24_000);}
     });
   return ()=>{
-    let schemaAddress=false,schemaHours=false,budget=240;
-    function visit(node,depth=0){
-      if(depth>7||!node||typeof node!=='object'||budget--<=0)return;
-      if(Array.isArray(node)){for(const child of node.slice(0,40))visit(child,depth+1);return;}
-      const type=Array.isArray(node['@type'])?node['@type'].join(' '):String(node['@type']||'');
-      const address=node.address;
-      if((address&&typeof address==='object'&&clean(address.streetAddress))||
-         (/PostalAddress\b/i.test(type)&&clean(node.streetAddress)))schemaAddress=true;
-      if((typeof node.openingHours==='string'&&clean(node.openingHours))||
-         (Array.isArray(node.openingHours)&&node.openingHours.some(x=>typeof x==='string'&&clean(x)))||
-         [node.openingHoursSpecification].flat().some(x=>x&&typeof x==='object'&&clean(x.opens)&&clean(x.closes)))schemaHours=true;
-      for(const k of ['@graph','mainEntity','location'])visit(node[k],depth+1);
-    }
-    for(const row of schemas){try{visit(JSON.parse(row.text));}catch{}}
+    const schema=structuredBusinessEvidence(schemas.map(row=>row.text));
     const source=html.replace(/<!--[\s\S]*?-->|<(script|style|template|noscript)\b[^>]*>[\s\S]*?<\/\1\s*>/gi,' ');
     const words=source.replace(/<[^>]*>/g,' ').replace(/&(?:nbsp|ndash|mdash);|&#(?:160|8211|8212);/gi,' ');
     const street=/\b\d{1,6}\s+(?:[\w.'-]+\s+){1,7}(?:street|st|avenue|ave|road|rd|drive|dr|boulevard|blvd|lane|ln|way|court|ct|highway|hwy|place|pl|terrace|ter)\b/i;
@@ -158,14 +145,51 @@ export function collectScan(rewriter,html) {
     const explicit=new Set(labels.filter(x=>x.id&&labelText(x)).map(x=>x.id));
     const refText=x=>!!x&&x.split(/\s+/).some(id=>clean(refs.get(id)?.text));
     return {
-      preview,images,imagesWithoutDimensions,
+      preview,images,imagesWithoutDimensions,businessContact:schema.contact,
       headings:headings.map(x=>clean(x.text)).filter(Boolean),
       vague:controls.flatMap(x=>{const title=(clean(x.aria)||clean(x.text)||clean(x.title));return !x.imageAlt&&!refText(x.refs)&&genericControl.test(title)?[{kind:x.kind,text:title}]:[];}),
       unlabeled:fields.filter(x=>!clean(x.aria)&&!refText(x.refs)&&!clean(x.title)&&!labelText(x.wrap)&&!explicit.has(x.id)).map(x=>x.type),
-      location:street.test(words)?'page text':schemaAddress?'structured data':null,
-      hours:times.test(words)?'page text':schemaHours?'structured data':null
+      location:street.test(words)?'page text':schema.address?'structured data':null,
+      hours:times.test(words)?'page text':schema.hours?'structured data':null
     };
   };
+}
+
+// Treat business contact metadata as search-engine evidence, never as a visible customer route.
+const businessTypes=new Set(['Organization','Corporation','LocalBusiness','ProfessionalService','HomeAndConstructionBusiness','GeneralContractor','Electrician','Plumber','RoofingContractor','HVACBusiness','FoodEstablishment','Restaurant','CafeOrCoffeeShop','Bakery','Store','Florist','HealthAndBeautyBusiness','HairSalon','MedicalBusiness','Dentist','Physician','LodgingBusiness','Hotel','AutomotiveBusiness','AutoRepair','RealEstateAgent','FinancialService','LegalService','InternetCafe','TravelAgency','SportsActivityLocation']);
+export function structuredBusinessEvidence(scripts=[]){
+  let address=false,hours=false,budget=240;
+  const contact={phone:false,email:false};
+  const names=node=>[node['@type']].flat().filter(x=>typeof x==='string').map(x=>x.split(/[\/#]/).at(-1));
+  const strings=value=>[value].flat().slice(0,12).filter(x=>typeof x==='string').map(clean);
+  function contactValues(node){
+    contact.email||=strings(node.email).some(x=>/^(?:mailto:)?[^\s@]+@[^\s@]+\.[a-z]{2,}$/i.test(x));
+    contact.phone||=strings(node.telephone).some(x=>{
+      const bare=x.replace(/^tel:/i,'').split(/(?:;ext=|\s+(?:ext\.?|x)\s*\d)/i)[0];
+      return /^[+\d(][0-9() .+-]+$/.test(bare)&&bare.replace(/\D/g,'').length>=7&&bare.replace(/\D/g,'').length<=15;
+    });
+  }
+  function visit(node,depth=0){
+    if(depth>7||!node||typeof node!=='object'||budget--<=0)return;
+    if(Array.isArray(node)){for(const child of node.slice(0,40))visit(child,depth+1);return;}
+    const types=names(node),postal=node.address;
+    if((postal&&typeof postal==='object'&&clean(postal.streetAddress))||
+      (types.includes('PostalAddress')&&clean(node.streetAddress)))address=true;
+    if(strings(node.openingHours).some(Boolean)||
+      [node.openingHoursSpecification].flat().slice(0,12).some(x=>x&&typeof x==='object'&&clean(x.opens)&&clean(x.closes)))hours=true;
+    if(types.some(type=>businessTypes.has(type))){
+      contactValues(node);
+      for(const point of [node.contactPoint].flat().slice(0,12))
+        if(point&&typeof point==='object'&&!Array.isArray(point))contactValues(point);
+    }
+    // No dereferencing @id or remote contexts, and no harvesting author/person contacts.
+    for(const key of ['@graph','mainEntity','location'])visit(node[key],depth+1);
+  }
+  for(const source of scripts.slice(0,12)){
+    if(typeof source!=='string'||source.length>24000)continue;
+    try{visit(JSON.parse(source));}catch{}
+  }
+  return {address,hours,contact};
 }
 
 const CONTACT_PATH=/(?:^contact[.! ]*$|\b(?:contact (?:us|me|our team|the team)|get in touch|book(?: now| online| a (?:call|consultation|visit|service|table|session|appointment))|request (?:a )?(?:(?:free|custom) )?(?:quote|consultation)|get (?:a )?(?:free )?(?:quote|estimate)|schedule (?:a )?(?:call|appointment))\b)/i;
@@ -214,6 +238,11 @@ export function scanEvidence(parsed,url,title) {
     {label:'Location',evidence:signals.location?'Street address detected in '+signals.location+'.':'Street address not verified here. Not every business should publish one.'},
     {label:'Hours',evidence:signals.hours?'Opening hours detected in '+signals.hours+'.':'Opening hours not verified here. They may be posted elsewhere or not apply.'}
   ];
+  if(signals.businessContact?.phone||signals.businessContact?.email){
+    const kinds=[signals.businessContact.phone?'phone':null,signals.businessContact.email?'email':null].filter(Boolean).join(' and ');
+    observations.push({label:'Business contact metadata',
+      evidence:'Business '+kinds+' found in structured data. This does not show that visitors can see or use those details.'});
+  }
   if(parsed.unverifiedForm&&!parsed.hasForm)observations.push({label:'Forms to review',evidence:'A form or embed was detected, but its purpose could not be confirmed. Check the rendered page before counting it as a way to contact the business.'});
   if(signals.preview){
     const present=Object.entries(signals.preview).filter(([,value])=>value).map(([key])=>key);

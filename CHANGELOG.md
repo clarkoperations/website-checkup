@@ -1,5 +1,10 @@
 # Changelog
 
+## v0.4.1 · 2026-12-11
+
+- Report business phone and email found in structured data separately from on-page customer contact routes.
+- Ignore personal author records and invalid values; never follow remote metadata references. No extra requests or daily allowance use.
+
 ## v0.4.0 · 2026-12-11
 
 - Replace standalone Browser review with one optional observation in the report, copied and exported separately from scan evidence.

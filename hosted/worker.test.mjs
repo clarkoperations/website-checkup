@@ -549,3 +549,34 @@ test('same-page contact targets distinguish missing markup from valid sections, 
   assert.deepEqual(elsewhere.findings,[]);
   assert.match(elsewhere.observations[0].evidence,/destination not checked/);
 });
+
+test('business metadata recognizes contact channels but ignores authors, invalid values and references',async()=>{
+  const {structuredBusinessEvidence}=await import('./dist/server/page-evidence.mjs');
+  const structured=JSON.stringify({'@graph':[
+    {'@type':'Person',email:'author@example.org',telephone:'509-555-0100'},
+    {'@type':'Article',author:{'@type':'Organization',email:'publisher@example.org'}},
+    {'@type':['Thing','https://schema.org/ProfessionalService'],
+      contactPoint:[{'@type':'ContactPoint',telephone:'tel:+1 (509) 555-0142;ext=12',email:'not a mailbox'},{'@id':'https://example.org/elsewhere'}]}
+  ]});
+  assert.deepEqual(structuredBusinessEvidence(['{broken',structured]).contact,{phone:true,email:false});
+  assert.deepEqual(structuredBusinessEvidence([JSON.stringify({'@type':'Person',email:'author@example.org'})]).contact,{phone:false,email:false});
+  const store=JSON.stringify({'@type':'Store',telephone:'000',email:'mailto:info@example.org',address:{streetAddress:'123 Main St'},openingHours:['Mo 09:00-17:00']});
+  assert.deepEqual(structuredBusinessEvidence([store]),{address:true,hours:true,contact:{phone:false,email:true}});
+});
+
+test('a metadata-only phone or email never passes as a customer-facing contact route or uses another request',async()=>{
+  const {fullAudit}=await import('./dist/server/full-audit.mjs');
+  const requested=[];
+  const url=new URL('https://example.org/');
+  const r=await fullAudit(url,'tool.test',{singlePage:true,publicURL,net:async target=>{requested.push(target.href);return {url,status:200,html:'fixture'};},
+    parse:async()=>({links:[],top:new Set(),ids:new Set(),
+      seo:{title:'Residential cleaning',description:'Book cleaning',canonical:[],robots:[],viewport:'width=device-width',lang:'en'},
+      scan:{headings:['Residential cleaning'],vague:[],unlabeled:[],businessContact:{phone:true,email:true}}})
+  });
+  assert.deepEqual(requested,[url.href]);
+  assert.equal(r.pages[0].contactDetails,false);
+  assert.equal(r.priorities.length,0);
+  assert.match(r.note,/No contact route verified/);
+  assert.match(r.note,/Business contact metadata: Business phone and email found in structured data/);
+  assert.doesNotMatch(r.note,/clickable phone|clickable email/);
+});
