@@ -1,5 +1,10 @@
 # Changelog
 
+## v0.4.20 · 2026-12-11
+
+- Full Audit lists the sampled pages and link labels pointing to an address that returned 404 or 410, including ordinary links as well as contact and booking links.
+- Distinguish missing URLs listed in the sitemap from those found in page markup. Use the existing crawl sample, without additional requests or daily checks.
+
 ## v0.4.19 · 2026-12-11
 
 - Full Audit shows a contact-options summary in the report and copied note. It distinguishes inquiry forms, clickable phone and email links, contact details in text, and forms or embeds of unclear purpose.

@@ -84,21 +84,25 @@ function summarizeContact(samples){
 
 export async function fullAudit(start,ownHost,{net,parse,publicURL,singlePage=false}) {
   const scope=siteKey(start),dns=new Map(),queue=new Map(),attempted=new Set(),landed=new Set(),pages=[],verified=[],manual=[];
-  const opts={httpsOnly:true}, pageFindingGroups=new Map(), searchSamples=[], inquiryOrigins=new Map(), contactSamples=new Map();
+  const opts={httpsOnly:true}, pageFindingGroups=new Map(), searchSamples=[], inquiryOrigins=new Map(), linkOrigins=new Map(), sitemapOrigins=new Map(), contactSamples=new Map();
   const entered=start.href, homepage=new URL('/',start);
-  function add(raw,base,source,label='',weight=4,sourceMarkup=null){
+  function add(raw,base,source,label='',weight=4,sourceMarkup=null,fromSitemap=false){
     let url;try{url=publicURL(raw,base);}catch{return;}
     if(siteKey(url)!==scope||siteKey(url)===ownHost||url.protocol!=='https:'||isAsset.test(url.pathname))return;
-    if(!singlePage&&sourceMarkup&&source!==url.href&&isInquiryLink(label,url.pathname)){
+    if(fromSitemap)sitemapOrigins.set(url.href,source);
+    if(!singlePage&&sourceMarkup&&source!==url.href){
       // Do not attribute a link if a declared base gives it another
       // destination. Attribution alone never changes what gets sampled.
       let declared=url;
       if(sourceMarkup.baseHref)try{declared=publicURL(raw,new URL(sourceMarkup.baseHref,base));}catch{declared=null;}
       if(declared?.href===url.href){
-        const origins=inquiryOrigins.get(url.href)||new Map();
         const displayLabel=label.replace(/\s+/g,' ').trim().slice(0,80);
-        if(!origins.get(source))origins.set(source,displayLabel);
-        inquiryOrigins.set(url.href,origins);
+        const tables=isInquiryLink(label,url.pathname)?[linkOrigins,inquiryOrigins]:[linkOrigins];
+        for(const table of tables){
+          const origins=table.get(url.href)||new Map();
+          if(!origins.get(source))origins.set(source,displayLabel);
+          table.set(url.href,origins);
+        }
       }
     }
     if(attempted.has(url.href)||landed.has(url.href))return;
@@ -201,7 +205,7 @@ export async function fullAudit(start,ownHost,{net,parse,publicURL,singlePage=fa
           }
         }
         sitemap=challengedChild?'Not read: the site returned a browser challenge':paths.length?'Used URLs from '+new URL(source).pathname:'No supported URL list in sitemap.xml';
-        for(const raw of paths)add(raw,source,source,'',5);
+        for(const raw of paths)add(raw,source,source,'',5,null,true);
       }else sitemap='No sitemap URL list read (HTTP '+res.status+')';
     }catch{sitemap='No sitemap URL list read';}
     while(attempted.size<MAX_PAGES&&queue.size){
@@ -274,14 +278,27 @@ export async function fullAudit(start,ownHost,{net,parse,publicURL,singlePage=fa
       page.url,origin,page.contactForm?24:7);
   }
   if(!singlePage)for(const f of verified){
-    const origins=inquiryOrigins.get(f.url);
-    if(f.title!=='Page not found'||!origins?.size)continue;
-    const examples=[...origins].slice(0,3).map(([url,label])=>(label?'“'+label+'” on ':'')+url);
-    f.title='Contact or booking link leads to a missing page';
-    f.evidence+=' Found in the checked HTML on '+origins.size+' sampled '+(origins.size===1?'page':'pages')+': '+examples.join('; ')+(origins.size>examples.length?'; plus '+(origins.size-examples.length)+' more':'')+'.';
-    f.priority=Math.min(f.priority,1);
-    f.focus={action:'Update the contact or booking link to a working destination, or restore the missing page.'};
-    f.from=null; // The evidence now describes the link sources.
+    if(f.title!=='Page not found')continue;
+    const inquiries=inquiryOrigins.get(f.url), links=linkOrigins.get(f.url), sitemapSource=sitemapOrigins.get(f.url);
+    const origins=inquiries?.size?inquiries:links;
+    if(origins?.size){
+      const examples=[...origins].slice(0,3).map(([url,label])=>(label?'“'+label+'” on ':'')+url);
+      f.evidence+=' Found in the checked HTML on '+origins.size+' sampled '+(origins.size===1?'page':'pages')+': '+examples.join('; ')+(origins.size>examples.length?'; plus '+(origins.size-examples.length)+' more':'')+'.';
+      f.from=null; // The evidence already lists the link sources.
+      if(inquiries?.size){
+        f.title='Contact or booking link leads to a missing page';
+        f.priority=Math.min(f.priority,1);
+        f.focus={action:'Update the contact or booking link to a working destination, or restore the missing page.'};
+      }else{
+        f.priority=Math.min(f.priority,3);
+        f.focus={action:'Update the links on the listed pages, or restore the missing page if it should still exist.'};
+      }
+    }
+    if(sitemapSource){
+      f.evidence+=' Listed in the sitemap at '+sitemapSource+'.';
+      f.from=null;
+      if(!origins?.size)f.focus={action:'Restore the page if it should still exist, or update the sitemap to remove the old address.'};
+    }
   }
   const ranked=verified.sort((a,b)=>a.priority-b.priority);
   if(singlePage)manual.sort((a,b)=>a.priority-b.priority);

@@ -1183,3 +1183,23 @@ test('Full Audit summarizes distinct customer contact routes without contacting 
   assert.deepEqual(new Set(visited),new Set(['','/alias','/contact','/details','/sitemap.xml'].map(x=>x?base+x:base+'/')));
   assert.equal(visited.length,5);
 });
+
+test('Full Audit shows where ordinary broken links were found and distinguishes sitemap-only entries',async()=>{
+  const {fullAudit}=await import('./dist/server/full-audit.mjs'),root='https://example.org',visited=[];
+  const result=await fullAudit(new URL(root+'/'),'tool.test',{publicURL,async net(target){
+    const path=target.pathname;visited.push(path);
+    const html=path==='/sitemap.xml'?'<urlset><url><loc>'+root+'/old</loc></url><url><loc>'+root+'/archive</loc></url></urlset>':path;
+    return {url:target,status:path==='/old'?410:path==='/archive'?404:200,html};
+  },parse:async path=>({top:new Set(),links:path==='/'?[{href:'/old',text:'Old catalog'},{href:'/info',text:'Info'}]:
+    path==='/info'?[{href:'/old',text:'Browse the catalog'},{href:'/archive',text:'Hidden link',inactive:true}]:[]})});
+  const catalog=result.priorities.find(f=>f.url===root+'/old');
+  assert.match(catalog.evidence,/HTTP 410.*2 sampled pages.*Old catalog.*Browse the catalog.*Listed in the sitemap/);
+  assert.match(result.focus.action,/Update the links on the listed pages/);
+  const archive=result.priorities.find(f=>f.url===root+'/archive');
+  assert.match(archive.evidence,/HTTP 404.*Listed in the sitemap/);
+  assert.match(archive.focus.action,/update the sitemap/);
+  assert.doesNotMatch(archive.evidence,/Hidden link|Found in the checked HTML/);
+  assert.match(result.note,/Browse the catalog/);
+  assert.deepEqual(new Set(visited),new Set(['/','/info','/old','/archive','/sitemap.xml']));
+  assert.equal(visited.length,5);
+});
