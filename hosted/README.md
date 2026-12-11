@@ -4,6 +4,8 @@ This version runs as a Cloudflare Worker on an owner-private ChatGPT Site. Sign 
 
 ## What the report means
 
+- Full Audit lists distinct sampled pages that share a title. Pages with noindex, alternate preferred URLs, and URL variants are excluded from this comparison. This is a review of page HTML, not a prediction of [Google search result titles](https://developers.google.com/search/docs/appearance/title-link).
+
 - Page Scan and Full Audit can flag email or phone fields in detected inquiry forms that use plain text without a keyboard hint. Check on a phone before changing the markup. The HTML [inputmode attribute](https://html.spec.whatwg.org/dev/interaction.html#input-modalities:-the-inputmode-attribute) hints the keyboard without changing validation. No form is submitted.
 
 - Full Audit can lead with **Start here**, one next action drawn from the findings already collected. It gives the URL, labels items that need verification, and omits the panel if there’s no clear action. The full evidence remains below and goes into the report export.

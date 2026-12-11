@@ -206,14 +206,28 @@ export async function fullAudit(start,ownHost,{net,parse,publicURL,singlePage=fa
         p.url,null,8+p.priority,{groupPageEvidence:true});
     }
   }
-  const titleGroups=new Map();
-  for (const p of pages) if(p.final&&p.title){
-    const key=p.title.toLowerCase(), group=titleGroups.get(key)||new Set();
-    group.add(p.final);titleGroups.set(key,group);
-  }
-  for (const group of titleGroups.values()) if(group.size>1){
-    const urls=[...group];
-    finding({state:'manual',title:'More than one page uses the same title',evidence:'These pages share the same title. Check whether they should target different searches.'},urls[0],null,22,{affectedPages:urls});
+  if(!singlePage){
+    const titleGroups=new Map();
+    for(const p of searchSamples){
+      const info=p.signals;
+      if(p.status!==200||p.challenge||!info?.titleKey||info.noindex||info.canonical.length>1)continue;
+      const page=new URL(p.url);
+      // Query, fragment, and trailing-slash variants are not distinct pages
+      // for this check. An alternate canonical is a reason to hold the verdict.
+      const identity=u=>u.origin+u.pathname.replace(/\/+$/,'');
+      const key=identity(page);
+      if(page.search||info.canonical.some(u=>identity(new URL(u))!==key||new URL(u).search))continue;
+      const group=titleGroups.get(info.titleKey)||{label:info.title,pages:new Map()};
+      if(!group.pages.has(key))group.pages.set(key,p.url);
+      titleGroups.set(info.titleKey,group);
+    }
+    for(const {label,pages:matches} of titleGroups.values())if(matches.size>1){
+      const urls=[...matches.values()];
+      finding({state:'manual',kind:'shared-page-title',title:'Distinct sampled pages share a title',
+        evidence:'Found “'+label+'” in the HTML title of '+urls.length+' sampled pages. If they serve different purposes, give each a title that describes its own content. This does not show what search engines display.',
+        focus:{action:'Check the listed pages and give each a descriptive title if they serve different purposes.'}},
+        urls[0],null,22,{affectedPages:urls});
+    }
   }
   if(!singlePage)for(const f of verified){
     const origins=inquiryOrigins.get(f.url);

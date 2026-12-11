@@ -200,7 +200,7 @@ test('deep HTML checks distinguish verified markup from manual review',async()=>
   assert.deepEqual(data.findings.filter(x=>x.state==='verified').map(x=>x.title),['Page explicitly asks not to be indexed','No page title in the HTML','Conflicting canonical links']);
   assert.equal(data.findings.filter(x=>x.state==='manual').length,3);
 });
-test('deep findings retain page evidence and duplicate titles are not treated as confirmed defects',async()=>{
+test('deep findings retain page evidence and exclude noindex pages from shared-title review',async()=>{
   const {fullAudit}=await import('./dist/server/full-audit.mjs');
   const net=async url=>({url,status:url.pathname==='/sitemap.xml'?404:200,html:url.pathname,robotsHeader:url.pathname==='/services'?'noindex':''});
   const parse=async (html,options)=>{
@@ -212,7 +212,7 @@ test('deep findings retain page evidence and duplicate titles are not treated as
   const r=await fullAudit(new URL('https://example.org/'),'tool.example.net',{net,publicURL,parse});
   assert.equal(r.priorities[0].url,'https://example.org/services');
   assert.match(r.note,/asks not to be indexed/);
-  assert.match(r.manual[0].title,/same title/);
+  assert.equal(r.manual.some(x=>x.kind==='shared-page-title'),false);
 });
 test('Lighthouse import separates visitor metrics and lab results, and rejects stale-page reports',async()=>{
   const {readLighthouse}=await import('./dist/server/lighthouse.mjs');
@@ -1065,4 +1065,27 @@ test('Page Scan and Full Audit flag mobile inquiry keyboards using only the exis
   assert.equal(full.focus.affectedCount,2);
   assert.equal(full.manual.filter(f=>f.title==='Check mobile keyboards on inquiry forms').length,1);
   assert.deepEqual(visited,['/','/sitemap.xml','/contact']);
+});
+
+test('shared title review uses distinct sampled pages and excludes intentional variants without extra requests',async()=>{
+  const {fullAudit}=await import('./dist/server/full-audit.mjs');
+  const url=new URL('https://example.org/'),visited=[];
+  const targets=['/services','/contact','/alias','/hidden','/missing','/services/','/long-a','/long-b'];
+  const run=singlePage=>fullAudit(url,'tool.test',{singlePage,publicURL,net:async target=>{
+    visited.push(target.pathname);
+    return {url:target,status:['/sitemap.xml','/missing'].includes(target.pathname)?404:200,html:target.pathname};
+  },parse:async path=>({links:path==='/'?targets.map(href=>({href,text:href})):[],top:new Set(),
+    seo:{title:path.startsWith('/long-')?'Shared prefix '.repeat(17)+path:path==='/contact'?'House   Cleaning':'House cleaning',
+      description:'Business site',robots:path==='/hidden'?[{name:'robots',content:'noindex'}]:[],canonical:path==='/alias'?['/never-fetched']:[],
+      viewport:'width=device-width',lang:'en'}})});
+  const full=await run(false),matches=full.manual.filter(x=>x.kind==='shared-page-title');
+  assert.equal(matches.length,1);
+  assert.deepEqual(new Set(matches[0].affectedPages),new Set([url.href,url.origin+'/services',url.origin+'/contact']));
+  assert.match(full.note,/Found “House cleaning” in the HTML title of 3 sampled pages/);
+  assert.deepEqual(new Set(visited),new Set(['/',...targets,'/sitemap.xml']));
+  assert.equal(visited.length,10);
+  visited.length=0;
+  const page=await run(true);
+  assert.equal(page.manual.some(x=>x.kind==='shared-page-title'),false);
+  assert.deepEqual(visited,['/']);
 });

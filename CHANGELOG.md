@@ -1,5 +1,10 @@
 # Changelog
 
+## v0.4.15 · 2026-12-11
+
+- Full Audit shows the actual repeated title and affected sampled pages, and suggests a review rather than claiming a search problem.
+- Skip pages that request no indexing, alternate canonical URLs, repeated final destinations, and URL variants. Compare the collected title rather than the shortened display version. No additional requests or daily checks.
+
 ## v0.4.14 · 2026-12-11
 
 - Page Scan and Full Audit flag plain-text email or phone fields in detected inquiry forms when the HTML provides no mobile keyboard hint. Reports recommend checking on a phone, not changing validation.

@@ -37,7 +37,11 @@ export function viewportZoomEvidence(viewports=[]){
 export function pageEvidence(parsed,url,robotsHeader='') {
   const seo=parsed.seo;
   if(!seo)return {title:'',description:'',canonical:[],viewport:null,findings:[]};
-  const title=seo.title.replace(/\s+/g,' ').trim().slice(0,180);
+  const normalizedTitle=seo.title.replace(/\s+/g,' ').trim();
+  const title=normalizedTitle.slice(0,180);
+  // The reader bounds raw titles at 400 characters. Don't group truncated
+  // titles or compare the shorter display strings.
+  const titleKey=seo.title.length<400?normalizedTitle.toLowerCase():'';
   const description=seo.description.trim().slice(0,180);
   let base=url;
   if(parsed.baseHref)try{
@@ -65,7 +69,7 @@ export function pageEvidence(parsed,url,robotsHeader='') {
   if(keyboard.length)add('manual','Check mobile keyboards on inquiry forms',
     'The checked HTML uses plain text fields for '+keyboard.join(' and ')+' without a keyboard hint. Verify on a phone. If confirmed, use '+keyboard.map(kind=>kind==='email'?'inputmode=email':'inputmode=tel').join(' and ')+' to hint the keyboard without changing validation.',
     {rank:18,action:'Tap the flagged inquiry fields on a phone and check whether the keyboard makes them easy to fill in.'});
-  return {title,description,canonical,noindex,viewport:seo.viewport||null,findings};
+  return {title,titleKey,description,canonical,noindex,viewport:seo.viewport||null,findings};
 }
 
 const clean=s=>String(s||'').replace(/\s+/g,' ').trim();
