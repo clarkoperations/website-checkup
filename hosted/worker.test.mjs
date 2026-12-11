@@ -387,7 +387,7 @@ test('Page Scan groups contact routes and ranks concrete form evidence above gen
   assert.match(r.manual[0].evidence,/2 occurrence.*“Learn more”/);
   assert.match(r.manual[1].evidence,/“Home”.*“Welcome”/);
   const obs=r.pages[0].observations;
-  assert.match(obs[0].evidence,/form in HTML.*clickable phone.*email in text.*contact or booking link/);
+  assert.match(obs[0].evidence,/form in HTML.*clickable phone.*email in text.*contact or booking jump link/);
   assert.match(obs[1].evidence,/page text/);
   assert.match(obs[2].evidence,/structured data/);
   assert.equal(r.note.match(/Can customers reach you/g).length,1);
@@ -502,39 +502,50 @@ test('share-preview and image-sizing evidence use the same one-page request and 
   assert.match(r.note,/Image layout: 3 of 4 image\(s\).*layout shift was not tested/i);
 });
 
-test('Browser review makes zero requests and exports only reviewer-entered observations',async()=>{
+test('optional report observation is copied and exported separately without changing the scanned note',async()=>{
   const {runInNewContext}=await import('node:vm'),{readFileSync}=await import('node:fs');
-  const script=readFileSync(new URL('./index.html',import.meta.url),'utf8').split('<script>')[1].split('</script>')[0];
-  const nodes=new Map();let requests=0,copied,pdf,reject=false;
+  const html=readFileSync(new URL('./index.html',import.meta.url),'utf8');
+  assert.doesNotMatch(html,/<option value="manual">/);
+  const script=html.split('<script>')[1].split('</script>')[0];
+  const nodes=new Map();let copied,pdf,requests=0;
   const make=tag=>({tag,hidden:false,value:'',textContent:'',children:[],handlers:{},
-    append(child){this.children.push(child);},replaceChildren(){this.children=[];},focus(){},select(){this.selected=true;},
+    append(child){this.children.push(child);},replaceChildren(){this.children=[];},focus(){},select(){},
     addEventListener(k,f){this.handlers[k]=f;},removeAttribute(){},querySelectorAll(){return [];},
     cloneNode(){return make(tag);}
   });
   const get=id=>{if(!nodes.has(id))nodes.set(id,make(id));return nodes.get(id);};
-  const create=tag=>{const el=make(tag);Object.defineProperty(el,'id',{set:id=>nodes.set(id,el)});return el;};
-  const context={document:{getElementById:get,createElement:create,body:{classList:{remove(){}}}},window:{addEventListener(){}},
-    Blob,File,navigator:{clipboard:{writeText:async text=>{if(reject)throw Error();copied=text;}}},
+  const context={document:{getElementById:get,createElement:make,body:{classList:{remove(){}}}},window:{addEventListener(){}},
+    Blob,File,navigator:{clipboard:{writeText:async text=>{copied=text;}}},
     fetch:async()=>{requests++;throw Error('Unexpected network');},
     URL:class extends URL{static createObjectURL(b){pdf=b;return 'blob:report';}static revokeObjectURL(){}}
   };
   runInNewContext(script,context);
-  get('mode').value='manual';get('mode').handlers.change();
-  get('url').value='example.org/contact';await get('form').handlers.submit({preventDefault(){}});
-  assert.equal(get('review-open').href,'https://example.org/contact');
-  assert.equal(get('browser-review-details').open,true);
-  assert.match(get('note').value,/No automated checks were run/);
-  get('review-contact-flow').value='issue';
-  get('review-notes').value='Send button clipped on phone.';
+  runInNewContext("livePrint={id:'audit-report',title:'Page Scan',date:new Date(0)};",context);
+  get('note').value='Original scan evidence.';
+  get('review-notes').value='Contact button works on my phone.';
   await get('copy').handlers.click();
-  assert.match(copied,/Manual browser observations.*\n- Contact or booking action is easy to find — Issue observed\./);
-  assert.doesNotMatch(copied,/Keyboard|Phone layout/);
-  get('print-live').handlers.click();assert.match((await pdf.text()).replace(/\\([0-7]{3})/g,(_,code)=>String.fromCharCode(parseInt(code,8))),/Send button clipped on phone/);
-  reject=true;
-  await get('copy').handlers.click();assert.equal(get('copy-text').value,copied);assert.equal(get('copy-text').selected,true);
-  get('url').value='javascript:alert(1)';await get('form').handlers.submit({preventDefault(){}});
-  assert.match(get('status').textContent,/valid website address/);
-  get('url').value='example.org/about';await get('form').handlers.submit({preventDefault(){}});
-  await get('copy').handlers.click();assert.doesNotMatch(get('copy-text').value,/clipped/);
+  assert.equal(copied,'Original scan evidence.\n\nYour observation:\nContact button works on my phone.');
+  assert.equal(get('note').value,'Original scan evidence.');
+  get('print-live').handlers.click();
+  assert.match((await pdf.text()).replace(/\\([0-7]{3})/g,(_,code)=>String.fromCharCode(parseInt(code,8))),/Contact button works on my phone/);
+  get('review-notes').value='';await get('copy').handlers.click();assert.equal(copied,'Original scan evidence.');
   assert.equal(requests,0);
+});
+
+test('same-page contact targets distinguish missing markup from valid sections, links, and route hashes',async()=>{
+  const {scanEvidence}=await import('./dist/server/page-evidence.mjs');
+  const page='https://example.org/';
+  const scan={headings:['Residential cleaning'],unlabeled:[],vague:[]};
+  const link=href=>({href,text:'Contact'});
+  const check=(links,ids=[],baseHref)=>scanEvidence({scan,links:links.map(link),ids:new Set(ids),baseHref},page,'Residential cleaning');
+  const bad=check(['#request-quote','#request-quote']);
+  assert.deepEqual(bad.findings.map(f=>f.state),['manual']);
+  assert.match(bad.findings[0].evidence,/points to #request-quote.*JavaScript/);
+  const good=check(['/#request%2Dquote'],['request-quote']);
+  assert.deepEqual(good.findings,[]);
+  assert.match(good.observations[0].evidence,/matching target in HTML/);
+  assert.deepEqual(check(['#/contact','#!contact','#contact:~:text=hello','#','#top']).findings,[]);
+  const elsewhere=check(['#contact'],[],'/other/');
+  assert.deepEqual(elsewhere.findings,[]);
+  assert.match(elsewhere.observations[0].evidence,/destination not checked/);
 });

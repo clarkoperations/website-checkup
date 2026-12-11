@@ -129,7 +129,7 @@ export function contactText(html='') {
 function hasContactText(markers={}){return !!(markers.email||markers.phone||markers.protectedEmail);}
 
 export async function parse(html, {extended=false,scan=false}={}) {
-  const links=[], top=new Set(), ids=new Set(); let current;
+  const links=[], top=new Set(), ids=new Set(); let current, baseHref=null;
   const nav={element(e){const href=e.getAttribute('href');if(href)top.add(href.trim());}};
   const rewriter=new HTMLRewriter().on('header a',nav).on('nav a',nav).on('a',{
     element(e){
@@ -140,7 +140,9 @@ export async function parse(html, {extended=false,scan=false}={}) {
     },
     text(t){if(current&&current.text.length<300)current.text+=t.text;}
   })
-    .on('[id]',{element(e){ids.add(e.getAttribute('id'));}});
+    .on('[id]',{element(e){ids.add(e.getAttribute('id'));}})
+    .on('a[name]',{element(e){ids.add(e.getAttribute('name'));}})
+    .on('head base[href]',{element(e){if(baseHref===null)baseHref=e.getAttribute('href');}});
   const inquiry=collectInquiry(rewriter);
   const seo={title:'',description:'',canonical:[],robots:[],viewport:'',lang:'',imagesMissingAlt:0};
   if(extended){
@@ -160,7 +162,7 @@ export async function parse(html, {extended=false,scan=false}={}) {
   }
   const scanResult=scan?collectScan(rewriter,html):null;
   await rewriter.transform(new Response(html,{headers:{'Content-Type':'text/html; charset=utf-8'}})).arrayBuffer();
-  return {links,top,...inquiry(),ids,markers:contactText(html),...(extended?{seo}:{}),...(scanResult?{scan:scanResult()}:{})};
+  return {links,top,...inquiry(),ids,baseHref,markers:contactText(html),...(extended?{seo}:{}),...(scanResult?{scan:scanResult()}:{})};
 }
 
 export function chooseNext({primary, contactCheck, profile, broken, unclear, external, direct, landingForm=false}) {

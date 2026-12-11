@@ -176,17 +176,37 @@ export function scanEvidence(parsed,url,title) {
   const add=(state,title,evidence,rank)=>findings.push({state,title,evidence,rank});
   const phones=parsed.links.some(x=>/^tel:.+/i.test(x.href));
   const emails=parsed.links.some(x=>/^mailto:.+/i.test(x.href));
-  const other=parsed.links.some(x=>{
-    if(!CONTACT_PATH.test(clean(x.text))&&!/(?:^|\/)contact(?:[-/]|$)/i.test(x.href))return false;
-    if(x.href.startsWith('#')){
-      try{return parsed.ids?.has(decodeURIComponent(x.href.slice(1)));}catch{return false;}
-    }
-    try{const u=new URL(x.href,url);return /^https?:$/.test(u.protocol)&&u.href!==url;}catch{return false;}
-  });
+  const keyPage=value=>{const page=new URL(value);page.hash='';return page.href;};
+  const page=keyPage(url);
+  let base=page;
+  if(parsed.baseHref)try{base=new URL(parsed.baseHref,page).href;}catch{}
+  let other=false, samePageContact=false;
+  const missingTargets=new Map();
+  for(const link of parsed.links){
+    let target;
+    try{target=new URL(link.href,base);}catch{continue;}
+    if(!/^https?:$/.test(target.protocol))continue;
+    const label=clean(link.text);
+    if(!CONTACT_PATH.test(label)&&!/(?:^|\/)contact(?:[-/]|$)/i.test(target.pathname))continue;
+    if(keyPage(target.href)!==page){other=true;continue;}
+    if(!target.hash)continue;
+    let targetId;
+    try{targetId=decodeURIComponent(target.hash.slice(1));}catch{continue;}
+    // Browser text fragments and common client-side router hashes aren't scroll targets.
+    if(!targetId||/^[!/]/.test(targetId)||targetId.includes(':~:')||targetId.toLowerCase()==='top')continue;
+    if(parsed.ids?.has(targetId))samePageContact=true;
+    else if(parsed.ids&&targetId.length<=140&&missingTargets.size<5)missingTargets.set(target.hash,label.slice(0,100)||'Contact link');
+  }
+  if(missingTargets.size){
+    const examples=[...missingTargets].slice(0,3).map(([hash,label])=>'“'+label+'” points to '+hash).join('; ');
+    add('manual','Check where the contact button goes',
+      examples+'. No matching target was found in this page’s HTML. Tap it in a browser: JavaScript may open a form or add the destination.',8);
+  }
   const routes=[
     parsed.hasForm?'form in HTML or a form embed':null,
     phones?'clickable phone':parsed.markers?.phone?'phone in text':null,
     emails?'clickable email':parsed.markers?.email?'email in text':parsed.markers?.protectedEmail?'protected email marker':null,
+    samePageContact?'contact or booking jump link with a matching target in HTML':null,
     other?'contact or booking link (destination not checked)':null
   ].filter(Boolean);
   const observations=[

@@ -1,5 +1,11 @@
 # Changelog
 
+## v0.4.0 · 2026-12-11
+
+- Replace standalone Browser review with one optional observation in the report, copied and exported separately from scan evidence.
+- Page Scan distinguishes matching same-page contact targets from links with no target in the checked HTML. Script-dependent links remain a browser follow-up, not confirmed broken links.
+- No additional requests or daily allowance use for the new check.
+
 ## v0.3.9 · 2026-12-11
 
 - Add a standalone Browser review mode with no automated requests or checks used.

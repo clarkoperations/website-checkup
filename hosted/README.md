@@ -4,7 +4,8 @@ This version runs as a Cloudflare Worker on an owner-private ChatGPT Site. Sign 
 
 ## What the report means
 
-- Choose **Browser review** to record your own observations without a server request or check. The same panel is available on scan results. Only filled-in observations are included, labeled as manual in the copied note and exported PDF. Entries stay in the current tab and reset for a new report.
+- Add an optional observation beneath a report. Copy and PDF output label it separately from automated evidence. It stays in this tab and clears after the next successful check.
+- Page Scan checks whether contact and booking jump links match targets in the same HTML. Missing targets are a prompt to confirm in a browser because scripts can open a form or add the target. This does not use an additional request.
 
 - Page Scan checks social share metadata and explicit image dimensions in the same HTML response. It does not fetch images, render a social card, or measure layout shift. An anonymous form or embed is shown as something to verify, not a confirmed contact path. Page Scan still uses no daily audit allowance.
 

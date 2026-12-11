@@ -20,7 +20,7 @@ button:disabled{opacity:.65;cursor:wait}:focus-visible{outline:3px solid #ab682a
 textarea{display:block;width:100%;min-height:12rem;resize:vertical;margin:0 0 .65rem}ul{padding-left:1.2rem;margin:.3rem 0}li{overflow-wrap:anywhere;margin:.35rem 0}
 #next-action{font-weight:650;margin-bottom:.25rem}#next-reason{overflow-wrap:anywhere;margin-bottom:0}
 .tags{display:flex;flex-wrap:wrap;gap:.45rem;margin:.6rem 0}.tag{border-radius:999px;background:#edf2ec;padding:.28rem .62rem;font-size:.88rem}
-.mode{margin-bottom:.75rem}.mode select{padding:.35rem .55rem;max-width:100%}.audit-line{display:block;color:var(--muted);font-size:.9rem}.audit-findings li{margin:.55rem 0}.audit-header{overflow-wrap:anywhere}.lab-shot{max-width:min(100%,400px);height:auto;display:block;margin:1rem 0;border:1px solid var(--line)}.deeper-select{max-width:100%;padding:.35rem .55rem}.inline-check input{margin-right:.45rem}.inline-check label{font-weight:400}.helper-links{display:flex;flex-wrap:wrap;gap:.4rem .9rem;align-items:center}.helper-links a{display:inline-flex;align-items:center;min-height:44px}.helper-links [hidden]{display:none!important}.manual-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.6rem 1rem}.manual-grid select{width:100%;min-height:44px}.manual-grid label{min-width:0}.manual-summary li{margin:.25rem 0}@media(max-width:520px){.manual-grid{grid-template-columns:1fr}}.helper-link-text label{margin-top:.5rem}.helper-link-text input{width:100%}summary{cursor:pointer;padding:.4rem 0;font-weight:650}#status{min-height:1.5em}#status.error{color:#8b2320}
+.mode{margin-bottom:.75rem}.mode select{padding:.35rem .55rem;max-width:100%}.audit-line{display:block;color:var(--muted);font-size:.9rem}.audit-findings li{margin:.55rem 0}.audit-header{overflow-wrap:anywhere}.lab-shot{max-width:min(100%,400px);height:auto;display:block;margin:1rem 0;border:1px solid var(--line)}.deeper-select{max-width:100%;padding:.35rem .55rem}.inline-check input{margin-right:.45rem}.inline-check label{font-weight:400}.helper-links{display:flex;flex-wrap:wrap;gap:.4rem .9rem;align-items:center}.helper-links a{display:inline-flex;align-items:center;min-height:44px}.helper-links [hidden]{display:none!important}.helper-link-text label{margin-top:.5rem}.helper-link-text input{width:100%}summary{cursor:pointer;padding:.4rem 0;font-weight:650}#status{min-height:1.5em}#status.error{color:#8b2320}
 #export-panel{max-width:740px;margin:0 auto 2rem;padding:clamp(1.2rem,5vw,3rem)}
 .export-actions{display:flex;flex-wrap:wrap;gap:.55rem;align-items:center;margin:1rem 0}
 .export-actions [hidden]{display:none!important}
@@ -50,7 +50,7 @@ textarea{display:block;width:100%;min-height:12rem;resize:vertical;margin:0 0 .6
 </header>
 <section>
 <form id="form">
-<div class="mode"><label for="mode">Check type</label><select id="mode"><option value="scan">Page Scan</option><option value="quick">Quick link check</option><option value="full">Full audit</option><option value="manual">Browser review</option></select></div>
+<div class="mode"><label for="mode">Check type</label><select id="mode"><option value="scan">Page Scan</option><option value="quick">Quick link check</option><option value="full">Full audit</option></select></div>
 <label for="url">Public page URL</label>
 <div class="entry"><input id="url" name="url" placeholder="clarkoperations.com" inputmode="url" autocomplete="off" spellcheck="false" maxlength="2048" required><button id="run">Scan page</button></div>
 <p id="mode-help" class="muted">Reads one page for contact paths, search and accessibility signals, social preview tags, and image sizing. It does not visit links or use the daily audit allowance.</p>
@@ -122,26 +122,19 @@ textarea{display:block;width:100%;min-height:12rem;resize:vertical;margin:0 0 .6
 <p class="muted">Use the Lighthouse import at the top for report files. PageSpeed Insights opens in this tab. To keep this report open, copy the link and paste it into Safari or another browser tab.</p>
 </section>
 </div>
-<section aria-labelledby="browser-review-title" id="browser-review">
-<details id="browser-review-details">
-<summary id="browser-review-title">Browser review · no checks used</summary>
-<p id="review-target" class="audit-header"></p>
-<p class="muted">Open the page yourself, ideally on a phone. Record only what you observe. Don’t submit a form or place an order.</p>
-<p class="helper-links"><a id="review-open" target="_blank" rel="noopener noreferrer" hidden>Open page in a new tab</a></p>
-<div class="manual-grid" id="review-fields"></div>
-<label for="review-notes">What did you see? <span class="muted">(optional)</span></label>
-<textarea id="review-notes" maxlength="800" rows="3" style="min-height:5rem" placeholder="Example: Contact form opens, but the Send button is clipped on iPhone."></textarea>
-<p class="muted">Your observations are labeled as manual and included when you copy or export the report. They stay in this tab until you start another check.</p>
-</details>
-</section>
-<section id="manual-report" hidden><h2>Browser review</h2><p id="manual-target" class="audit-header"></p><p>No automated checks were run. Any observations below were entered by the reviewer.</p></section>
 <section aria-labelledby="note-title">
 <h2 id="note-title">HubSpot note</h2>
 <label class="muted" for="note">Review or edit before copying</label>
 <textarea id="note" spellcheck="false"></textarea>
+<details id="report-notes">
+<summary>Add an observation (optional)</summary>
+<label for="review-notes">What did you see?</label>
+<textarea id="review-notes" maxlength="800" rows="3" style="min-height:5rem" placeholder="Example: The Contact button works on my phone."></textarea>
+<p class="muted">Included in the copied note and PDF as your observation, separate from the scan findings. Cleared when you run a new check.</p>
+</details>
 <button id="copy" type="button">Copy note</button>
 <span id="copied" role="status"></span>
-<div id="copy-fallback" hidden><label for="copy-text">Copy-ready note with browser observations</label><textarea id="copy-text" readonly></textarea></div>
+<div id="copy-fallback" hidden><label for="copy-text">Copy-ready note</label><textarea id="copy-text" readonly></textarea></div>
 </section>
 </div>
 </main>
@@ -221,7 +214,7 @@ function closeExport(){
   $('download-pdf').removeAttribute('href');
   $('export-status').textContent='';
 }
-function openExport(source, title, date, reviewLines=[]) {
+function openExport(source, title, date, observation='') {
   if (!source || source.hidden) return;
   closeExport();
   const paper = $('print-report');
@@ -238,17 +231,15 @@ function openExport(source, title, date, reviewLines=[]) {
     for(const attribute of ['id','aria-labelledby','role','aria-live']) node.removeAttribute(attribute);
   }
   paper.append(copy);
-  if(reviewLines.length){
-    const review=document.createElement('section');
-    add(review,'h2','Manual browser observations');
-    add(review,'p',$('review-target').textContent,'audit-header');
-    const list=document.createElement('ul');list.className='manual-summary';
-    for(const line of reviewLines)add(list,'li',line);
-    review.append(list);paper.append(review);
+  if(observation){
+    const notes=document.createElement('section');
+    add(notes,'h2','Your observation');
+    add(notes,'p',observation);
+    paper.append(notes);
   }
   const panel=$('export-panel');panel.hidden=false;panel.focus();
   try{
-    const text=(copy.innerText||copy.textContent||'')+(reviewLines.length?'\n\nManual browser observations\n'+$('review-target').textContent+'\n'+reviewLines.join('\n'):'');
+    const text=(copy.innerText||copy.textContent||'')+(observation?'\n\nYour observation\n'+observation:'');
     const blob=new Blob([reportPDF(title,dateLine,text)],{type:'application/pdf'});
     const name='clark-operations-'+title.toLowerCase().replace(/[^a-z0-9]+/g,'-')+'.pdf';
     pdfURL=URL.createObjectURL(blob);
@@ -278,64 +269,24 @@ $('share-pdf').addEventListener('click',async()=>{
   catch(e){if(e?.name!=='AbortError')$('export-status').textContent='Sharing is unavailable in this browser. Try Save PDF or open this app in Safari.';}
 });
 $('print-live').addEventListener('click',()=>{
-  if (livePrint && !$('result').hidden) openExport($(livePrint.id),livePrint.title,livePrint.date,browserReviewLines());
+  if (livePrint && !$('result').hidden) openExport($(livePrint.id),livePrint.title,livePrint.date,reportObservation());
 });
 $('print-import').addEventListener('click',()=>{
   if (!$('offline-note-section').hidden) openExport($('lighthouse-result'),'Lighthouse report review');
 });
-const reviewChecks=[
-  ['phone-layout','Phone layout: no horizontal scrolling'],
-  ['mobile-menu','Mobile menu opens and its links work'],
-  ['contact-flow','Contact or booking action is easy to find'],
-  ['form-fields','Inquiry form opens and fields have clear labels'],
-  ['keyboard-flow','Main actions are reachable by keyboard']
-];
-const reviewStates={ok:'Observed working',issue:'Issue observed',na:'Not applicable'};
-for(const [key,label] of reviewChecks){
-  const item=document.createElement('label');
-  add(item,'span',label);
-  const select=document.createElement('select');select.id='review-'+key;
-  for(const [value,text] of [['','Not checked'],...Object.entries(reviewStates)]){
-    const option=document.createElement('option');option.value=value;option.textContent=text;select.append(option);
-  }
-  item.append(select);$('review-fields').append(item);
-}
-function browserReviewLines(){
-  const rows=[];
-  for(const [key,label] of reviewChecks){
-    const state=$('review-'+key).value;
-    if(Object.hasOwn(reviewStates,state))rows.push(label+' — '+reviewStates[state]+'.');
-  }
-  const note=($('review-notes').value||'').trim().slice(0,800);
-  if(note)rows.push('Reviewer note: '+note);
-  return rows;
-}
-function reviewURL(raw){
-  const text=raw.trim();
-  try{
-    const url=new URL(/^[a-z][a-z0-9+.-]*:/i.test(text)?text:'https://'+text);
-    if(!['http:','https:'].includes(url.protocol)||!url.hostname||url.username||url.password)throw Error();
-    return url.href;
-  }catch{throw Error('Enter a valid website address for the browser review.');}
-}
-function startBrowserReview(url,open=false){
-  $('review-target').textContent=url;
-  $('review-open').href=url;$('review-open').hidden=false;
-  $('browser-review-details').open=open;
-  for(const [key] of reviewChecks)$('review-'+key).value='';
-  $('review-notes').value='';$('copy-fallback').hidden=true;
+function reportObservation(){
+  return ($('review-notes').value||'').trim().slice(0,800);
 }
 function copyReadyNote(){
-  const base=($('note').value||'').trimEnd(), review=browserReviewLines();
-  return base+(review.length?'\n\nManual browser observations ('+$('review-target').textContent+'):\n- '+review.join('\n- '):'');
+  const base=($('note').value||'').trimEnd(), observation=reportObservation();
+  return base+(observation?'\n\nYour observation:\n'+observation:'');
 }
 $('mode').addEventListener('change', () => {
   const mode = $('mode').value;
   $('mode-help').textContent = mode==='full'
     ? 'Samples up to 10 pages. Uses one of the daily checks.'
-    : mode==='manual'?'Record what you see in your own browser. The tool sends no request to the site and uses no checks.'
     : mode==='quick'?'Tests up to 12 links. Uses one of the daily checks.':'Reads one page for contact paths, search and accessibility signals, social preview tags, and image sizing. It does not visit links or use the daily audit allowance.';
-  $('run').textContent = mode==='full'?'Run audit':mode==='quick'?'Check links':mode==='manual'?'Start browser review':'Scan page';
+  $('run').textContent = mode==='full'?'Run audit':mode==='quick'?'Check links':'Scan page';
 });
 function showAudit(data) {
   $('audit-target').textContent = data.page;
@@ -390,17 +341,6 @@ $('form').addEventListener('submit', async event => {
   $('status').textContent = mode==='full'?'Auditing sampled pages…':mode==='quick'?'Checking the page and its links…':'Reading the page…';
   $('copied').textContent = '';
   try {
-    $('manual-report').hidden=true;
-    if(mode==='manual'){
-      const url=reviewURL($('url').value);
-      $('quick-report').hidden=true;$('audit-report').hidden=true;$('manual-report').hidden=false;
-      $('manual-target').textContent=url;
-      startBrowserReview(url,true);
-      $('note').value='Website browser review: '+url+'\nNo automated checks were run.';
-      livePrint={id:'manual-report',title:'Website browser review',date:new Date()};
-      $('result').hidden=false;$('status').textContent='Browser review ready. No checks used.';
-      return;
-    }
     const response = await fetch('/check', {
       method: 'POST', headers: {'Content-Type':'application/json'},
       body: JSON.stringify({url: $('url').value, mode})
@@ -429,7 +369,9 @@ $('form').addEventListener('submit', async event => {
     $('next-reason').textContent = data.recommendation.reason;
     }
     $('note').value = data.note;
-    startBrowserReview(data.page);
+    $('review-notes').value='';
+    $('report-notes').open=false;
+    $('copy-fallback').hidden=true;
     livePrint = {
       id:mode==='quick'?'quick-report':'audit-report',
       title:mode==='full'?'Full website audit':mode==='quick'?'Quick link check':'Website page scan',
