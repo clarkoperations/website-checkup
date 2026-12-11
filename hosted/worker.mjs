@@ -116,7 +116,12 @@ export function contactText(html='') {
     .replace(/<!--[\s\S]*?-->/g,' ')
     .replace(/<(script|style|template|noscript|svg)\b[^>]*>[\s\S]*?<\/\1\s*>/gi,' ')
     .replace(/<[\/]?(?:p|div|li|td|br|section|footer|header|h[1-6]|address)\b[^>]*>/gi,'\n')
-    .replace(/<[a-z/!][^>]*>/gi,'')
+    .replace(/<[a-z/!][^>]*>/gi,'');
+  return contactMarkers(text,/\bdata-cfemail\s*=|\/cdn-cgi\/l\/email-protection/i.test(html.replace(/<!--[\s\S]*?-->/g,'')));
+}
+
+function contactMarkers(words,protectedEmail){
+  const text=words
     .replace(/&#(x[\da-f]+|\d+);/gi,(_,v)=>{
       const point=v[0].toLowerCase()==='x'?parseInt(v.slice(1),16):Number(v);
       return point>=32&&point<=0x10ffff?String.fromCodePoint(point):' ';
@@ -126,20 +131,45 @@ export function contactText(html='') {
   return {
     email:/\b[a-z0-9][a-z0-9.!#$%&'*+/=?^_`{|}~-]*@[a-z0-9-]+(?:\.[a-z0-9-]+)*\.[a-z]{2,}\b/i.test(text),
     phone:/(?:^|[^\d])(?:\+?1[ .-]*)?(?:\([2-9]\d{2}\)[ .-]*|[2-9]\d{2}[ .-]+)[2-9]\d{2}[ .-]+\d{4}(?!\d)/m.test(text),
-    protectedEmail:/\bdata-cfemail\s*=|\/cdn-cgi\/l\/email-protection/i.test(html.replace(/<!--[\s\S]*?-->/g,''))
+    protectedEmail
   };
 }
 
 function hasContactText(markers={}){return !!(markers.email||markers.phone||markers.protectedEmail);}
 
+const contactHiddenTags=new Set(['template','noscript','title','script','style','svg']);
+const contactHiddenSelector='template, noscript, head title, script, style, svg, [hidden], [style]';
+const isContactHidden=e=>contactHiddenTags.has(e.tagName)||e.hasAttribute('hidden')||
+  /(?:^|;)\s*(?:display\s*:\s*none|visibility\s*:\s*hidden)\s*(?:!important\s*)?(?:;|$)/i.test(e.getAttribute('style')||'');
+
+export function collectContactMarkup(rewriter){
+  let depth=0,protectedEmail=false;
+  const chunks=[];
+  const breakText=()=>{if(chunks.length&&chunks.at(-1)!=='\n')chunks.push('\n');};
+  rewriter.on(contactHiddenSelector,{element(e){
+    if(!isContactHidden(e)||e.canHaveContent===false)return;
+    try{e.onEndTag(()=>{depth--;if(!depth)breakText();});depth++;if(depth===1)breakText();}catch{}
+  }}).on('p, div, li, td, br, section, footer, header, h1, h2, h3, h4, h5, h6, address',{element(e){
+    if(depth||isContactHidden(e))return;
+    breakText();
+    if(e.canHaveContent!==false)try{e.onEndTag(breakText);}catch{}
+  }}).on('[data-cfemail], a[href]',{element(e){
+    if(depth||isContactHidden(e))return;
+    protectedEmail||=e.hasAttribute('data-cfemail')||(e.getAttribute('href')||'').includes('/cdn-cgi/l/email-protection');
+  }}).onDocument({text(t){if(!depth&&t.text)chunks.push(t.text);}});
+  return {inactive:e=>depth>0||isContactHidden(e),markers:()=>contactMarkers(chunks.join(''),protectedEmail)};
+}
+
 export async function parse(html, {extended=false,scan=false}={}) {
   const links=[], top=new Set(), ids=new Set(); let current, baseHref=null;
-  const nav={element(e){const href=e.getAttribute('href');if(href)top.add(href.trim());}};
-  const rewriter=new HTMLRewriter().on('header a',nav).on('nav a',nav).on('a',{
+  const rewriter=new HTMLRewriter();
+  const sourceContact=collectContactMarkup(rewriter);
+  const nav={element(e){const href=e.getAttribute('href');if(href&&!sourceContact.inactive(e))top.add(href.trim());}};
+  rewriter.on('header a',nav).on('nav a',nav).on('a',{
     element(e){
       const href=(e.getAttribute('href')||'').trim();
       if(!href || e.hasAttribute('download')) {current=undefined;return;}
-      const link={href,text:e.getAttribute('aria-label')||''};
+      const link={href,text:e.getAttribute('aria-label')||'',inactive:sourceContact.inactive(e)};
       current=link;links.push(link);e.onEndTag(()=>{if(current===link)current=undefined;});
     },
     text(t){if(current&&current.text.length<300)current.text+=t.text;}
@@ -169,7 +199,7 @@ export async function parse(html, {extended=false,scan=false}={}) {
   }
   const scanResult=scan?collectScan(rewriter,html):null;
   await rewriter.transform(new Response(html,{headers:{'Content-Type':'text/html; charset=utf-8'}})).arrayBuffer();
-  return {links,top,...inquiry(),ids,baseHref,markers:contactText(html),...(extended?{seo}:{}),...(scanResult?{scan:scanResult()}:{})};
+  return {links,top,...inquiry(),ids,baseHref,markers:sourceContact.markers(),...(extended?{seo}:{}),...(scanResult?{scan:scanResult()}:{})};
 }
 
 export function chooseNext({primary, contactCheck, profile, broken, unclear, external, direct, landingForm=false}) {
@@ -213,10 +243,11 @@ export async function audit(start, ownHost, net=fetchPage, parser=parse) {
   let parsed;try{parsed=await parser(page.html);}catch(e){throw Error('HTML parser: '+e.name+' '+e.message);}
   const {links,top,ids=new Set(),markers={}}=parsed;
   const contacts=new Map(), candidates=new Map();
-  const {phone:phones,email:emails,missing}=contactLinkEvidence(links);
+  const {phone:phones,email:emails,missing,inactive}=contactLinkEvidence(links);
   const missingDestination=missingContactDestinationText(missing);
   let external=null;
-  for(const {href,text} of links) {
+  for(const {href,text,inactive} of links) {
+    if(inactive)continue;
     if(/^(?:tel|mailto):/i.test(href))continue;
     const label=short(text), inNav=top.has(href);
     let target, rawURL;try{rawURL=new URL(href,page.url);target=publicURL(href,page.url);}catch{continue;}
@@ -277,6 +308,7 @@ export async function audit(start, ownHost, net=fetchPage, parser=parse) {
     'Website checkup: '+page.url.href, 'Contact path: '+contact,
     ...(parsed.unverifiedForm&&!landingForm?['A form or embed was detected, but its purpose needs browser review.']:[]),
     ...(missingDestination?['Contact links to review: '+missingDestination]:[]),
+    ...(inactive?['Phone or email links in hidden markup were not counted as customer routes. A menu or script may reveal them.']:[]),
     'Clickable details on landing page: '+phones.size+' phone link(s), '+emails.size+' email link(s).',
     'Contact details in landing-page text: '+(hasContactText(markers)?'detected or indicated in the markup.':'not verified; the browser may show additional information.'),
     'Links: '+checks.length+' sampled of '+candidates.size+' eligible; '+broken.length+' returned 404/410; '+unclear.length+' need a manual check.',

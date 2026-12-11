@@ -4,6 +4,8 @@ This version runs as a Cloudflare Worker on an owner-private ChatGPT Site. Sign 
 
 ## What the report means
 
+- Contact text and links inside templates, fallback markup, HTML hidden attributes, or matching inline hidden styles are not treated as ordinary customer routes. Page Scan can list those contact links separately without claiming whether an interactive menu reveals them. The checker does not evaluate external CSS or script behavior and does not add requests.
+
 - Responses with Cloudflare’s [explicit challenge header](https://developers.cloudflare.com/cloudflare-challenges/challenge-types/challenge-pages/detect-response/) are not analyzed as webpage HTML, even if their HTTP status is 200. Quick Link Check does not count them as reached or broken, and Full Audit shows challenged URLs separately in coverage. The checker stops on the response without trying to solve the challenge or retry it.
 
 - Page Scan counts recognized external iframe declarations for common map, video, form, and scheduling services, including `data-src` placeholders. It can flag frames lacking a title or ARIA labeling attribute; see [W3C’s iframe title guidance](https://www.w3.org/WAI/WCAG21/Techniques/html/H64.html). The checker neither loads those widgets nor measures their speed, tests their forms, or includes their URLs in the report. Unknown providers and frames inserted only by JavaScript may not appear.

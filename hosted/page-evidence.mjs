@@ -268,9 +268,10 @@ export function contactLinkDestination(href=''){
 }
 
 export function contactLinkEvidence(links=[]){
-  const found={phone:new Set(),email:new Set(),missing:{phone:0,email:0},unverified:0};
+  const found={phone:new Set(),email:new Set(),missing:{phone:0,email:0},unverified:0,inactive:0};
   for(const link of links){
     const result=contactLinkDestination(link.href);
+    if(link.inactive){if(result?.state==='present')found.inactive++;continue;}
     if(result?.state==='present')found[result.kind].add(result.key);
     else if(result?.state==='missing')found.missing[result.kind]++;
     else if(result?.state==='unverified')found.unverified++;
@@ -323,7 +324,7 @@ export function scanEvidence(parsed,url,title) {
   const page=keyPage(url);
   let base=page;
   if(parsed.baseHref)try{base=new URL(parsed.baseHref,page).href;}catch{}
-  let other=false, samePageContact=false;
+  let other=false, samePageContact=false, inactiveRoutes=links.inactive;
   const missingTargets=new Map();
   for(const link of parsed.links){
     let target;
@@ -331,6 +332,7 @@ export function scanEvidence(parsed,url,title) {
     if(!/^https?:$/.test(target.protocol))continue;
     const label=clean(link.text);
     if(!CONTACT_PATH.test(label)&&!/(?:^|\/)contact(?:[-/]|$)/i.test(target.pathname))continue;
+    if(link.inactive){inactiveRoutes++;continue;}
     if(keyPage(target.href)!==page){other=true;continue;}
     if(!target.hash)continue;
     let targetId;
@@ -360,6 +362,8 @@ export function scanEvidence(parsed,url,title) {
     {label:'Location',evidence:signals.location?'Street address detected in '+signals.location+'.':'Street address not verified here. Not every business should publish one.'},
     {label:'Hours',evidence:signals.hours?'Opening hours detected in '+signals.hours+'.':'Opening hours not verified here. They may be posted elsewhere or not apply.'}
   ];
+  if(inactiveRoutes)observations.push({label:'Contact links in hidden markup',
+    evidence:'Found '+inactiveRoutes+' contact link'+(inactiveRoutes===1?'':'s')+' in templates, fallback content, or markup hidden by default. These were not counted as customer routes; a menu or script may reveal them.'});
   if(links.unverified)observations.push({label:'Other phone or email links',evidence:links.unverified+' link(s) use a destination format this check could not read. They were not counted as phone or email destinations.'});
   if(signals.businessContact?.phone||signals.businessContact?.email){
     const kinds=[signals.businessContact.phone?'phone':null,signals.businessContact.email?'email':null].filter(Boolean).join(' and ');

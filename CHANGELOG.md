@@ -1,5 +1,11 @@
 # Changelog
 
+## v0.4.11 · 2026-12-11
+
+- Exclude contact text and clickable links in templates, fallback markup, and explicitly hidden HTML from ordinary contact evidence. Page Scan reports hidden contact links separately because a menu or script may reveal them.
+- Quick Link Check and Full Audit skip links marked inactive in the source when discovering pages. They do not change site settings or submit forms.
+- No extra network requests or allowance changes.
+
 ## v0.4.10 · 2026-12-11
 
 - When a response explicitly identifies a browser challenge, stop instead of analyzing it as the target page, even for HTTP 200. Do not follow or retry the challenge.

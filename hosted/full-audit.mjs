@@ -119,7 +119,7 @@ export async function fullAudit(start,ownHost,{net,parse,publicURL,singlePage=fa
         observations:scan?.observations,contactForm:r.parsed?.hasForm===true,unverifiedForm:r.parsed?.unverifiedForm===true,missingDestination:direct?missingContactDestinationText(direct.missing):'',contactDetails:!!(r.parsed?.markers?.phone||r.parsed?.markers?.email||r.parsed?.markers?.protectedEmail||direct?.phone.size||direct?.email.size),title:signals?.title||'',viewport:signals?.viewport||null,canonical:signals?.canonical||[]});
       if(!r.parsed)continue;
       for(const l of r.parsed.links.slice(0,300)){
-        if(l.href.startsWith('#'))continue;
+        if(l.inactive||l.href.startsWith('#'))continue;
         add(l.href,r.end,r.end,l.text,r.parsed.top.has(l.href)?3:6,r.parsed);
       }
     }

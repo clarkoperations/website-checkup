@@ -911,3 +911,48 @@ test('Full Audit accounts separately for readable pages, challenge responses, an
   assert.match(r.coverage,/1 of 3 sampled HTTPS URLs.*1 URL returned a browser challenge.*1 other URL had no page-content verdict/);
   assert.equal(r.checked,1);
 });
+
+test('contact text collection ignores template and hidden markup, then resumes after each section',async()=>{
+  const {collectContactMarkup}=await import('./dist/server/index.js');
+  const handlers=new Map();let doc;
+  const rewriter={on(key,handler){handlers.set(key,handler);return this;},onDocument(h){doc=h;return this;}};
+  const source=collectContactMarkup(rewriter);
+  const fixture=(tagName,attrs={})=>{
+    let onEnd;const element={tagName,canHaveContent:true,hasAttribute:k=>Object.hasOwn(attrs,k),getAttribute:k=>attrs[k]??null,onEndTag:fn=>{onEnd=fn;}};
+    return {element,close:()=>onEnd?.()};
+  };
+  const hidden=[...handlers.values()][0],linkHandler=handlers.get('[data-cfemail], a[href]');
+  const template=fixture('template'),nested=fixture('div',{style:'display: none !important'}),link=fixture('a',{href:'mailto:example@example.org','data-cfemail':'example'});
+  hidden.element(template.element);hidden.element(nested.element);
+  assert.equal(source.inactive(link.element),true);
+  linkHandler.element(link.element);doc.text({text:'example@example.org (509) 555-0199'});
+  nested.close();template.close();
+  assert.deepEqual(source.markers(),{email:false,phone:false,protectedEmail:false});
+  assert.equal(source.inactive(link.element),false);
+  const visible=fixture('a',{'aria-hidden':'true','data-cfemail':'live'});
+  assert.equal(source.inactive(visible.element),false);
+  linkHandler.element(visible.element);
+  doc.text({text:'sales&#64;'});doc.text({text:'example.org (509) 555-0123'});
+  assert.deepEqual(source.markers(),{email:true,phone:true,protectedEmail:true});
+});
+
+test('hidden contact links do not become reachable routes or crawl targets',async()=>{
+  const {fullAudit}=await import('./dist/server/full-audit.mjs'),url=new URL('https://example.org/'),visited=[];
+  const parsed={top:new Set(['/contact']),links:[{href:'/contact',text:'Contact us',inactive:true},{href:'mailto:test@example.org',inactive:true}],markers:{},
+    seo:{title:'House cleaning',description:'Local service',canonical:[],robots:[],viewport:'width=device-width',lang:'en'},
+    scan:{vague:[],unlabeled:[],headings:[]}};
+  const net=async target=>{visited.push(target.href);return {url:target,status:target.pathname==='/sitemap.xml'?404:200,html:'fixture'};};
+  const scan=await fullAudit(url,'tool.test',{singlePage:true,publicURL,net,parse:async()=>parsed});
+  assert.match(scan.note,/No contact route verified/);
+  assert.match(scan.note,/Found 2 contact links in templates/);
+  assert.equal(scan.pages[0].contactDetails,false);
+  assert.deepEqual(visited,[url.href]);
+  visited.length=0;
+  const quick=await audit(url,'tool.test',net,async()=>parsed);
+  assert.equal(quick.email_count,0);assert.equal(quick.contacts.length,0);
+  assert.match(quick.note,/links in hidden markup were not counted/);
+  assert.deepEqual(visited,[url.href]);
+  visited.length=0;
+  await fullAudit(url,'tool.test',{publicURL,net,parse:async()=>parsed});
+  assert.deepEqual(visited,[url.href,url.origin+'/sitemap.xml']);
+});
