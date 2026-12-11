@@ -1,4 +1,4 @@
-import {pageEvidence,scanEvidence,contactLinkEvidence,missingContactDestinationText} from './page-evidence.mjs';
+import {pageEvidence,scanEvidence,contactLinkEvidence,missingContactDestinationText,isInquiryLink} from './page-evidence.mjs';
 const MAX_PAGES = 10;
 const CONCURRENCY = 3;
 const IMPORTANT = /\b(contact|consultation|quote|booking|book|appointments?|services?|shop|products?|about)\b/i;
@@ -52,11 +52,24 @@ export function selectScanFocus(checked,verified,manual){
 
 export async function fullAudit(start,ownHost,{net,parse,publicURL,singlePage=false}) {
   const scope=siteKey(start),dns=new Map(),queue=new Map(),attempted=new Set(),landed=new Set(),pages=[],verified=[],manual=[];
-  const opts={httpsOnly:true}, pageFindingGroups=new Map(), searchSamples=[];
+  const opts={httpsOnly:true}, pageFindingGroups=new Map(), searchSamples=[], inquiryOrigins=new Map();
   const entered=start.href, homepage=new URL('/',start);
-  function add(raw,base,source,label='',weight=4){
+  function add(raw,base,source,label='',weight=4,sourceMarkup=null){
     let url;try{url=publicURL(raw,base);}catch{return;}
-    if(siteKey(url)!==scope||siteKey(url)===ownHost||url.protocol!=='https:'||isAsset.test(url.pathname)||attempted.has(url.href)||landed.has(url.href))return;
+    if(siteKey(url)!==scope||siteKey(url)===ownHost||url.protocol!=='https:'||isAsset.test(url.pathname))return;
+    if(!singlePage&&sourceMarkup&&source!==url.href&&isInquiryLink(label,url.pathname)){
+      // Do not attribute a link if a declared base gives it another
+      // destination. Attribution alone never changes what gets sampled.
+      let declared=url;
+      if(sourceMarkup.baseHref)try{declared=publicURL(raw,new URL(sourceMarkup.baseHref,base));}catch{declared=null;}
+      if(declared?.href===url.href){
+        const origins=inquiryOrigins.get(url.href)||new Map();
+        const displayLabel=label.replace(/\s+/g,' ').trim().slice(0,80);
+        if(!origins.get(source))origins.set(source,displayLabel);
+        inquiryOrigins.set(url.href,origins);
+      }
+    }
+    if(attempted.has(url.href)||landed.has(url.href))return;
     const priority=IMPORTANT.test(label+' '+url.pathname.replace(/[-_/]/g,' '))?Math.min(2,weight):weight;
     const old=queue.get(url.href);
     if(!old||old.priority>priority)queue.set(url.href,{url,priority,source});
@@ -105,7 +118,7 @@ export async function fullAudit(start,ownHost,{net,parse,publicURL,singlePage=fa
       if(!r.parsed)continue;
       for(const l of r.parsed.links.slice(0,300)){
         if(l.href.startsWith('#'))continue;
-        add(l.href,r.end,r.end,l.text,r.parsed.top.has(l.href)?3:6);
+        add(l.href,r.end,r.end,l.text,r.parsed.top.has(l.href)?3:6,r.parsed);
       }
     }
   }
@@ -177,6 +190,15 @@ export async function fullAudit(start,ownHost,{net,parse,publicURL,singlePage=fa
   for (const group of titleGroups.values()) if(group.size>1){
     const urls=[...group];
     finding({state:'manual',title:'More than one page uses the same title',evidence:'These pages share the same title. Check whether they should target different searches.'},urls[0],null,22,{affectedPages:urls});
+  }
+  if(!singlePage)for(const f of verified){
+    const origins=inquiryOrigins.get(f.url);
+    if(f.title!=='Page not found'||!origins?.size)continue;
+    const examples=[...origins].slice(0,3).map(([url,label])=>(label?'“'+label+'” on ':'')+url);
+    f.title='Contact or booking link leads to a missing page';
+    f.evidence+=' Found in the checked HTML on '+origins.size+' sampled '+(origins.size===1?'page':'pages')+': '+examples.join('; ')+(origins.size>examples.length?'; plus '+(origins.size-examples.length)+' more':'')+'.';
+    f.priority=Math.min(f.priority,1);
+    f.from=null; // The evidence now describes the link sources.
   }
   const ranked=verified.sort((a,b)=>a.priority-b.priority);
   if(singlePage)manual.sort((a,b)=>a.priority-b.priority);

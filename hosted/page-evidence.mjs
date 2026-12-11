@@ -221,6 +221,10 @@ export function structuredBusinessEvidence(scripts=[]){
 }
 
 const CONTACT_PATH=/(?:^contact[.! ]*$|\b(?:contact (?:us|me|our team|the team)|get in touch|book(?: now| online| a (?:call|consultation|visit|service|table|session|appointment))|request (?:a )?(?:(?:free|custom) )?(?:quote|consultation)|get (?:a )?(?:free )?(?:quote|estimate)|schedule (?:a )?(?:call|appointment))\b)/i;
+export function isInquiryLink(label,pathname){
+  return CONTACT_PATH.test(clean(label))||
+    /(?:^|\/)(?:contact(?:-[\w-]+)?|booking|book-now|appointments|request-a-quote)(?:\/|$)/i.test(pathname);
+}
 export function contactLinkDestination(href=''){
   const matched=String(href).trim().match(/^(tel|mailto):(.*)$/is);
   if(!matched)return null;

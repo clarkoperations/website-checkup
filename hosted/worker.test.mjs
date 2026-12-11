@@ -758,3 +758,30 @@ test('Full Audit cross-checks sampled canonical targets and never fetches a URL 
   assert.deepEqual(requests,['/']);
   assert.equal(single.priorities.length,0);
 });
+
+test('Full Audit names sampled inquiry links to missing pages without rechecking or upgrading uncertain responses',async()=>{
+  const {fullAudit}=await import('./dist/server/full-audit.mjs');
+  const base='https://example.org',requests=[];
+  const links={
+    '/':[{href:'/old-intake',text:'Request a Free Consultation'},{href:'/services',text:'Services'},{href:'/blocked',text:'Book now'},{href:'/story',text:'Read our story'},{href:'/resources',text:'Resources'},{href:'https://external.org/book',text:'Book now'}],
+    '/services':[{href:'/old-intake',text:'Contact us'},{href:'/old-intake',text:'Contact us'}],
+    '/resources':[{href:'old-intake',text:'Contact us'}]
+  };
+  const parse=async path=>({baseHref:path==='/resources'?'/different/':null,links:links[path]||[],top:new Set(),seo:{
+    title:'Page '+path,description:'Service details',canonical:[],robots:[],viewport:'width=device-width',lang:'en'}});
+  const net=async url=>{
+    requests.push(url.href);
+    return {url,status:{'/old-intake':404,'/blocked':403,'/story':410,'/sitemap.xml':404}[url.pathname]??200,html:url.pathname};
+  };
+  const result=await fullAudit(new URL(base+'/'),'tool.test',{publicURL,net,parse});
+  const important=result.priorities[0];
+  assert.match(important.title,/Contact or booking link/);
+  assert.equal(important.url,base+'/old-intake');
+  assert.match(important.evidence,/HTTP 404.*2 sampled pages.*Request a Free Consultation.*Contact us.*\/services/);
+  assert.doesNotMatch(important.evidence,/resources/);
+  assert.equal(result.priorities.find(x=>x.url===base+'/story').title,'Page not found');
+  assert.equal(result.manual.find(x=>x.url===base+'/blocked').title,'Page could not be verified');
+  assert.match(result.note,/Contact or booking link leads to a missing page/);
+  assert.equal(new Set(requests).size,requests.length);
+  assert.equal(requests.length,7);
+});

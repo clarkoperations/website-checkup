@@ -1,5 +1,11 @@
 # Changelog
 
+## v0.4.7 · 2026-12-11
+
+- Prioritize contact and booking links whose sampled destination returned HTTP 404 or 410. Show the link wording and source pages in the report and exports.
+- Upgrade the existing missing-page finding instead of duplicating it. A blocked or unsampled destination remains unverified.
+- No additional requests, changes to check limits, or new manual mode.
+
 ## v0.4.6 · 2026-12-11
 
 - Cross-check each page’s declared canonical URL against responses the same Full Audit already collected. Flag sampled targets that return HTTP 404/410 or explicitly ask not to be indexed.

@@ -4,6 +4,8 @@ This version runs as a Cloudflare Worker on an owner-private ChatGPT Site. Sign 
 
 ## What the report means
 
+- Full Audit prioritizes a missing page when already-checked HTML links to it as a contact or booking route. It shows the number of sampled source pages and up to three examples with link wording where available. Only sampled destinations with HTTP 404 or 410 qualify. It does not click links in a browser, submit forms, or add requests.
+
 - Full Audit cross-checks the canonical tag (the page’s preferred URL for search) against exact final URLs already sampled. It reports observed HTTP 404/410 or an explicit noindex directive at the target. It does not request new URLs, treat a blocked or unsampled target as broken, or determine what Google actually indexed. See [Google’s canonical URL guide](https://developers.google.com/search/docs/crawling-indexing/consolidate-duplicate-urls).
 
 - Full Audit groups identical HTML findings and lists every affected page in the sample. Repeated findings no longer take multiple top-priority slots. Different settings or page responses remain separate, and grouping does not imply the pages share a root cause. The report and PDF show each group; the copied summary includes priority groups and up to three grouped manual findings.
