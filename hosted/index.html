@@ -331,7 +331,7 @@ function showAudit(data) {
       $(id).append(li);
     }
   }
-  findings('audit-priorities', data.priorities, data.checked ? (data.singlePage?'No verified priority fixes on this page.':'No verified priority issues in this sample.') : 'No page-content verdict was made.');
+  findings('audit-priorities', data.priorities, data.partial?'No full-page verdict was made.':data.checked ? (data.singlePage?'No verified priority fixes on this page.':'No verified priority issues in this sample.') : 'No page-content verdict was made.');
   findings('audit-more', data.additional);
   findings('audit-manual', data.manual, 'No results need manual follow-up in this sample.');
   for (const row of data.pages) {
@@ -352,7 +352,7 @@ function showAudit(data) {
     $('audit-pages').append(li);
   }
   document.dispatchEvent(new CustomEvent('checkup-audit-pages',{detail:{pages:data.pages}}));
-  $('audit-discovery').textContent = data.singlePage ? (data.checked?data.remaining+' eligible link(s) found in the page HTML; none visited.':'No page links assessed.') : 'Sitemap discovery: '+data.sitemap+'.';
+  $('audit-discovery').textContent = data.singlePage ? (data.partial?data.remaining+' eligible link(s) found before the reading limit; none visited.':data.checked?data.remaining+' eligible link(s) found in the page HTML; none visited.':'No page links assessed.') : 'Sitemap discovery: '+data.sitemap+'.';
 }
 $('form').addEventListener('submit', async event => {
   event.preventDefault();

@@ -4,6 +4,8 @@ This version runs as a Cloudflare Worker on an owner-private ChatGPT Site. Sign 
 
 ## What the report means
 
+- If HTML exceeds 750,000 bytes in Page Scan, the app uses the beginning already received and marks the report partial. It lists contact evidence found there, but does not evaluate the full page or claim anything is missing. Quick Link Check and Full Audit still require complete HTML.
+
 - Page Scan detects link and contact evidence after theme scripts and hidden sections without counting the hidden sections themselves. A missing route in the scan is still a limitation of the checked HTML, not proof visitors cannot contact the business.
 
 - When a sampled address returns 404 or 410, Full Audit identifies up to three sampled pages linking to it and says whether the address appeared in the sitemap. Contact and booking links still take priority. Links outside the sample or hidden in the checked markup are not attributed.

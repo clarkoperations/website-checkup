@@ -67,7 +67,7 @@ async function resolvePublic(host, dnsCache, signal) {
   return dnsCache.get(host);
 }
 
-async function limitedHTML(res, xml=false) {
+export async function limitedHTML(res, xml=false, allowPartial=false) {
   const type=res.headers.get('Content-Type')||'';
   if(!(xml?/^(?:application|text)\/xml(?:\s*;|\s*$)/i.test(type):/^(text\/html|application\/xhtml\+xml)(?:\s*;|\s*$)/i.test(type))) {
     await res.body?.cancel();
@@ -75,19 +75,27 @@ async function limitedHTML(res, xml=false) {
   }
   const reader=res.body.getReader(), decoder=new TextDecoder();
   let size=0, text='';
+  const limit=xml?200000:MAX_BODY;
   try {
     for(;;) {
       const {done,value}=await reader.read();
       if(done) break;
+      if(size+value.length>limit){
+        if(!xml&&allowPartial){
+          text+=decoder.decode(value.subarray(0,limit-size),{stream:true});
+          await reader.cancel();
+          return {html:text,truncated:true};
+        }
+        await reader.cancel();throw Error('This page is larger than the checkup can read.');
+      }
       size+=value.length;
-      if(size>(xml?200000:MAX_BODY)){await reader.cancel();throw Error('This page is larger than the checkup can read.');}
       text+=decoder.decode(value,{stream:true});
     }
-    return text+decoder.decode();
+    return {html:text+decoder.decode(),truncated:false};
   } finally { reader.releaseLock(); }
 }
 
-async function fetchPage(start, dnsCache, ownHost, body=false, {httpsOnly=false}={}) {
+async function fetchPage(start, dnsCache, ownHost, body=false, {httpsOnly=false,allowPartial=false}={}) {
   let u=start;
   const scope=SITE_HOST(u), signal=AbortSignal.timeout(7000);
   for(let step=0;step<4;step++){
@@ -103,7 +111,7 @@ async function fetchPage(start, dnsCache, ownHost, body=false, {httpsOnly=false}
       if(httpsOnly&&u.protocol!=='https:')throw Object.assign(Error('HTTPS redirects to HTTP'),{code:'https-downgrade'});
       continue;
     }
-    if(body&&res.ok)return {status:res.status,url:u,html:await limitedHTML(res,body==='xml'),robotsHeader:res.headers.get('X-Robots-Tag')||''};
+    if(body&&res.ok)return {status:res.status,url:u,...await limitedHTML(res,body==='xml',allowPartial),robotsHeader:res.headers.get('X-Robots-Tag')||''};
     await res.body?.cancel();
     return {status:res.status,url:u};
   }

@@ -1235,3 +1235,42 @@ test('overlapping visibility and ID handlers do not overwrite one another at the
   assert.equal(contact.inactive(),false);
   assert.deepEqual(refEnds,['theme-script','hidden-child','hidden-wrapper']);
 });
+
+test('Page Scan can use the first 750,000 HTML bytes without raising the read cap',async()=>{
+  const {limitedHTML}=await import('./dist/server/index.js');
+  const bytes=new TextEncoder().encode('x'.repeat(749999)+'é'+'<a href="/tail">Tail</a>');
+  let cancelled=false;
+  const response=new Response(new ReadableStream({
+    start(controller){controller.enqueue(bytes);},cancel(){cancelled=true;}
+  }),{headers:{'Content-Type':'text/html; charset=UTF-8'}});
+  const partial=await limitedHTML(response,false,true);
+  assert.equal(partial.truncated,true);
+  assert.equal(partial.html,'x'.repeat(749999));
+  assert.equal(cancelled,true);
+  const headers={'Content-Type':'text/html'};
+  const exact=await limitedHTML(new Response('x'.repeat(750000),{headers}),false,true);
+  assert.equal(exact.truncated,false);
+  await assert.rejects(limitedHTML(new Response(bytes,{headers})),/larger/);
+  await assert.rejects(limitedHTML(new Response('x'.repeat(200001),{headers:{'Content-Type':'text/xml'}}),true,true),/larger/);
+});
+
+test('a partial scan preserves observed contact paths without inferring missing page content or requesting more',async()=>{
+  const {fullAudit}=await import('./dist/server/full-audit.mjs'),url=new URL('https://example.org/'),visits=[];
+  const run=links=>fullAudit(url,'tool.test',{singlePage:true,publicURL,net:async (target,_dns,_host,_body,opts)=>{
+    visits.push(target.href);assert.equal(opts.allowPartial,true);return {url:target,status:200,html:'prefix',truncated:true};
+  },parse:async()=>({links,ids:new Set(),top:new Set(),scan:{unlabeled:['email'],vague:[],headings:[]},seo:{
+    title:'',description:'',canonical:[],robots:[{name:'robots',content:'noindex'}],viewport:'',lang:''
+  }})});
+  const report=await run([{href:'/contact',text:'Contact'},{href:'#booking',text:'Book now'}]);
+  assert.equal(report.partial,true);
+  assert.equal(report.checked,0);
+  assert.equal(report.pages[0].state,'Partial HTML');
+  assert.equal(report.focus.level,'Partial scan');
+  assert.equal(report.priorities.length+report.manual.length,0);
+  assert.match(report.note,/Found contact or booking link.*Example paths: \/contact/);
+  assert.match(report.note,/No full-page verdict was made/);
+  assert.doesNotMatch(report.note,/No page title|not to be indexed|adds the destination/);
+  assert.deepEqual(visits,[url.href]);
+  const none=await run([]);
+  assert.match(none.note,/Other parts of the page may contain one/);
+});

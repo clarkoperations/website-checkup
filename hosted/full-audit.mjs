@@ -15,7 +15,8 @@ export function auditFailure(error) {
   if (/^(DNS:|Only public)/i.test(msg)) return {state:'manual',title:'Public DNS could not be verified',evidence:'The checker could not confirm a public DNS address for this hostname.'};
   if (/too many redirects/i.test(msg)) return {state:'manual',title:'Redirect chain exceeded the check limit',evidence:'The checker stopped after reaching its redirect limit. Open the address in a browser to confirm where it lands.'};
   if (/redirect|special ports|credentials/i.test(msg)) return {state:'manual',title:'Redirect not followed',evidence:'The checker stopped at a redirect outside its supported URL or same-site scope.'};
-  if (/HTML page|larger than/i.test(msg)) return {state:'manual',title:'Page content not checked',evidence:'The response was not supported HTML or exceeded the page size limit.'};
+  if (/larger than/i.test(msg)) return {state:'manual',title:'Page exceeded the reading limit',evidence:'Full page HTML was not read. Try Page Scan for evidence from the beginning of the page without a daily check.'};
+  if (/HTML page/i.test(msg)) return {state:'manual',title:'Page response was not HTML',evidence:'The response was not an HTML page. Open the address directly before recommending changes.'};
   return {state:'manual',title:'Could not verify the connection',evidence:'The checker could not complete the HTTPS request. This does not establish an SSL problem or visitor outage.'};
 }
 
@@ -84,7 +85,7 @@ function summarizeContact(samples){
 
 export async function fullAudit(start,ownHost,{net,parse,publicURL,singlePage=false}) {
   const scope=siteKey(start),dns=new Map(),queue=new Map(),attempted=new Set(),landed=new Set(),pages=[],verified=[],manual=[];
-  const opts={httpsOnly:true}, pageFindingGroups=new Map(), searchSamples=[], inquiryOrigins=new Map(), linkOrigins=new Map(), sitemapOrigins=new Map(), contactSamples=new Map();
+  const opts={httpsOnly:true,...(singlePage?{allowPartial:true}:{})}, pageFindingGroups=new Map(), searchSamples=[], inquiryOrigins=new Map(), linkOrigins=new Map(), sitemapOrigins=new Map(), contactSamples=new Map();
   const entered=start.href, homepage=new URL('/',start);
   function add(raw,base,source,label='',weight=4,sourceMarkup=null,fromSitemap=false){
     let url;try{url=publicURL(raw,base);}catch{return;}
@@ -134,7 +135,7 @@ export async function fullAudit(start,ownHost,{net,parse,publicURL,singlePage=fa
         evidence:'The site returned a browser challenge instead of the page. The checker stopped there; this does not establish an outage or missing page content.'}};
       if(r.status<200||r.status>=300)return {item,url:u.href,end,status:r.status,error:httpFinding(r.status)};
       let parsed;try{parsed=await parse(r.html,singlePage?{extended:true,scan:true}:{extended:true});}catch{return {item,url:u.href,end,status:r.status,error:{state:'manual',title:'Page markup could not be checked',evidence:'HTTPS returned a page, but the checker could not inspect its HTML.'}};}
-      return {item,url:u.href,end,status:r.status,parsed,robotsHeader:r.robotsHeader};
+      return {item,url:u.href,end,status:r.status,parsed,truncated:r.truncated===true,robotsHeader:r.robotsHeader};
     } catch(e){return {item,url:u.href,end:null,status:null,error:auditFailure(e)};}
   }
   async function crawlBatch(batch) {
@@ -144,8 +145,8 @@ export async function fullAudit(start,ownHost,{net,parse,publicURL,singlePage=fa
       if(r.error)finding(r.error,r.url,r.item.source,r.item.priority);
       const signals=r.parsed?pageEvidence(r.parsed,r.end,r.robotsHeader):null;
       if(!singlePage&&r.end)searchSamples.push({url:r.end,status:r.status,challenge:r.challenge,signals,priority:r.item.priority});
-      if(signals)for(const f of signals.findings)finding(f,r.end,r.item.source,12+r.item.priority,{groupPageEvidence:true});
-      const scan=singlePage&&r.parsed?scanEvidence(r.parsed,r.end,signals.title):null;
+      if(signals&&!r.truncated)for(const f of signals.findings)finding(f,r.end,r.item.source,12+r.item.priority,{groupPageEvidence:true});
+      const scan=singlePage&&r.parsed?scanEvidence(r.parsed,r.end,signals.title,{partial:r.truncated}):null;
       if(scan)for(const f of scan.findings){
         const {rank,...result}=f;
         finding(result,r.end,r.item.source,rank);
@@ -169,7 +170,7 @@ export async function fullAudit(start,ownHost,{net,parse,publicURL,singlePage=fa
         const mismatch=contactLabelMismatchText(direct.mismatch);
         if(mismatch)finding({state:'manual',kind:'contact-label-mismatch',focus:{action:'Confirm the correct phone number or email address before changing the link.'},title:'Contact link text differs from the destination',evidence:mismatch},r.end,r.item.source,9+r.item.priority,{groupPageEvidence:true});
       }
-      pages.push({url:r.url,final:r.end,status:r.status,state:r.error?r.challenge?'Browser challenge':r.error.state==='verified'?'Issue found':'Not verified':'HTML checked',via:r.item.source,
+      pages.push({url:r.url,final:r.end,status:r.status,state:r.error?r.challenge?'Browser challenge':r.error.state==='verified'?'Issue found':'Not verified':r.truncated?'Partial HTML':'HTML checked',via:r.item.source,
         observations:scan?.observations,contactForm:r.parsed?.hasForm===true,unverifiedForm:r.parsed?.unverifiedForm===true,missingDestination,contactDetails:!!(r.parsed?.markers?.phone||r.parsed?.markers?.email||r.parsed?.markers?.protectedEmail||direct?.phone.size||direct?.email.size),title:signals?.title||'',viewport:signals?.viewport||null,canonical:signals?.canonical||[]});
       if(!r.parsed)continue;
       for(const l of r.parsed.links.slice(0,300)){
@@ -303,6 +304,7 @@ export async function fullAudit(start,ownHost,{net,parse,publicURL,singlePage=fa
   const ranked=verified.sort((a,b)=>a.priority-b.priority);
   if(singlePage)manual.sort((a,b)=>a.priority-b.priority);
   const priorities=ranked.slice(0,3),checked=pages.filter(p=>p.state==='HTML checked').length;
+  const partial=singlePage&&pages.some(p=>p.state==='Partial HTML');
   const challenges=pages.filter(p=>p.state==='Browser challenge').length;
   const otherUnchecked=pages.length-checked-challenges;
   const distinctReadable=new Set(pages.filter(p=>p.state==='HTML checked').map(p=>p.final)).size;
@@ -314,14 +316,14 @@ export async function fullAudit(start,ownHost,{net,parse,publicURL,singlePage=fa
       :' Other pages may exist beyond this sample.')
     :'This is a sample, not a sitewide crawl.';
   const coverage=(singlePage
-    ?(checked?'The entered page had readable HTML. '+(remaining?'Eligible links were found but not visited.':'No eligible links were found in the checked HTML.'):'No sampled page HTML was checked. Contact paths and links were not assessed.')
+    ?(partial?'Only the beginning of the page HTML was read. Links found there were not visited.':checked?'The entered page had readable HTML. '+(remaining?'Eligible links were found but not visited.':'No eligible links were found in the checked HTML.'):'No sampled page HTML was checked. Contact paths and links were not assessed.')
     :checked+' of '+pages.length+' sampled HTTPS URLs had readable page HTML.')+
     (challenges?' '+challenges+(challenges===1?' URL returned':' URLs returned')+' a browser challenge instead of page content.':'')+
     (!singlePage&&otherUnchecked?' '+otherUnchecked+(otherUnchecked===1?' other URL had':' other URLs had')+' no page-content verdict.':'')+
     (!singlePage&&!checked?' Contact paths and links were not assessed.':'')+
     (!singlePage&&distinctReadable<checked?' The readable responses covered '+distinctReadable+' distinct '+(distinctReadable===1?'page':'pages')+' after redirects.':'')+
     (scopeNote?' '+scopeNote:'');
-  const focus=singlePage?selectScanFocus(checked,ranked,manual):selectAuditFocus(checked,ranked,manual);
+  const focus=partial?{level:'Partial scan',action:'Open the page to verify anything the scan could not see.',evidence:'The page exceeded the HTML reading limit. Only evidence found before that limit is listed.'}:singlePage?selectScanFocus(checked,ranked,manual):selectAuditFocus(checked,ranked,manual);
   const noteFinding=f=>f.affectedPages
     ?['- '+f.title+' ('+f.affectedPages.length+' sampled pages) — '+f.evidence,...f.affectedPages.map(url=>'  '+url)]
     :['- '+f.title+' at '+f.url+' — '+f.evidence];
@@ -333,7 +335,7 @@ export async function fullAudit(start,ownHost,{net,parse,publicURL,singlePage=fa
       ...(singlePage||focus.level==='Verify first'?['Why: '+focus.evidence]:[])]:[]),
     ...(singlePage?(pages[0].observations||[]).filter(x=>x.label!=='Not tested').map(x=>x.label+': '+x.evidence):[]),
     ...(contactSummary?['Contact options: '+contactSummary]:[]),
-    ...(priorities.length?priorities.flatMap(noteFinding):[checked?'No verified priority issues in this sample.':'No page-content verdict was made.']),
+    ...(priorities.length?priorities.flatMap(noteFinding):[partial?'No full-page verdict was made.':checked?'No verified priority issues in this sample.':'No page-content verdict was made.']),
     ...(manual.length?[(singlePage?'Manual review: '+manual.map(f=>f.title).slice(0,3).join('; ')+(manual.length>3?'; plus '+(manual.length-3)+' more':'')+'. ':manual.length+' result(s) need a manual check. ')+'These are not confirmed defects.',...(!singlePage?manual.filter(f=>f.affectedPages||['contact-label-mismatch','inquiry-home-redirect','missing-contact-destination'].includes(f.kind)).slice(0,3).flatMap(noteFinding):[])]:[])].join('\n');
-  return {page:entered,singlePage,pages,focus,priorities,additional:ranked.slice(3),manual,coverage,sitemap,remaining,checked,contactSummary,note};
+  return {page:entered,singlePage,pages,focus,priorities,additional:ranked.slice(3),manual,coverage,sitemap,remaining,checked,partial,contactSummary,note};
 }

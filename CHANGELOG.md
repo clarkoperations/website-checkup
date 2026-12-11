@@ -1,5 +1,10 @@
 # Changelog
 
+## v0.4.22 · 2026-12-11
+
+- Page Scan reports contact evidence found before the existing 750,000-byte HTML limit instead of discarding it. Partial scans explicitly withhold full-page verdicts and missing-content findings.
+- Distinguish non-HTML responses from oversized pages. Quick Link Check, Full Audit, daily checks, size limits, and the number of requests are unchanged.
+
 ## v0.4.21 · 2026-12-11
 
 - Fix a Page Scan false negative where an element ID handler could replace the callback that ends hidden markup. Normal links and contact text after theme scripts and styles are now detected again.

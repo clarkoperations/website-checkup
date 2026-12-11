@@ -373,7 +373,7 @@ export function frameEvidence(frames,base,page){
   return {counts,unnamed,unnamedCount};
 }
 
-export function scanEvidence(parsed,url,title) {
+export function scanEvidence(parsed,url,title,{partial=false}={}) {
   const signals=parsed.scan;
   if(!signals)return null;
   const findings=[];
@@ -385,7 +385,7 @@ export function scanEvidence(parsed,url,title) {
   let base=page;
   if(parsed.baseHref)try{base=new URL(parsed.baseHref,page).href;}catch{}
   let other=false, samePageContact=false, inactiveRoutes=links.inactive;
-  const missingTargets=new Map();
+  const missingTargets=new Map(), contactExamples=new Set();
   for(const link of parsed.links){
     let target;
     try{target=new URL(link.href,base);}catch{continue;}
@@ -393,7 +393,11 @@ export function scanEvidence(parsed,url,title) {
     const label=clean(link.text);
     if(!CONTACT_PATH.test(label)&&!/(?:^|\/)contact(?:[-/]|$)/i.test(target.pathname))continue;
     if(link.inactive){inactiveRoutes++;continue;}
-    if(keyPage(target.href)!==page){other=true;continue;}
+    if(keyPage(target.href)!==page){
+      other=true;
+      if(target.origin===new URL(page).origin&&!target.search&&!target.username&&!target.password&&contactExamples.size<3)contactExamples.add(target.pathname);
+      continue;
+    }
     if(!target.hash)continue;
     let targetId;
     try{targetId=decodeURIComponent(target.hash.slice(1));}catch{continue;}
@@ -414,6 +418,11 @@ export function scanEvidence(parsed,url,title) {
     samePageContact?'contact or booking jump link with a matching target in HTML':null,
     other?'contact or booking link (destination not checked)':null
   ].filter(Boolean);
+  if(partial)return {findings:[],observations:[
+    {label:'Contact evidence in the first part',evidence:routes.length
+      ?'Found '+routes.join(', ')+'.'+(contactExamples.size?' Example paths: '+[...contactExamples].join(', ')+'.':'')+' No contact action was tested.'
+      :'No contact route was confirmed in the first part. Other parts of the page may contain one.'}
+  ]};
   const missingContact=missingContactDestinationText(links.missing);
   if(missingContact)add('manual','A phone or email link has no destination in the HTML',
     missingContact,7,routes.length?null:'Check the flagged phone or email link before relying on it as a contact path.');
