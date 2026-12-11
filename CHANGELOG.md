@@ -1,5 +1,11 @@
 # Changelog
 
+## v0.4.5 · 2026-12-11
+
+- Group identical Full Audit HTML findings before choosing the top three priorities, and list the sampled pages under each finding.
+- Keep different evidence and per-URL response problems separate. Grouped evidence carries through to report exports and the copied summary.
+- No additional network requests or usage changes. Page Scan and Quick Link Check are unchanged.
+
 ## v0.4.4 · 2026-12-11
 
 - Flag explicit mobile zoom restrictions in the viewport tag in Page Scan and sampled Full Audit pages.

@@ -52,7 +52,7 @@ export function selectScanFocus(checked,verified,manual){
 
 export async function fullAudit(start,ownHost,{net,parse,publicURL,singlePage=false}) {
   const scope=siteKey(start),dns=new Map(),queue=new Map(),attempted=new Set(),landed=new Set(),pages=[],verified=[],manual=[];
-  const opts={httpsOnly:true};
+  const opts={httpsOnly:true}, pageFindingGroups=new Map();
   const entered=start.href, homepage=new URL('/',start);
   function add(raw,base,source,label='',weight=4){
     let url;try{url=publicURL(raw,base);}catch{return;}
@@ -61,9 +61,20 @@ export async function fullAudit(start,ownHost,{net,parse,publicURL,singlePage=fa
     const old=queue.get(url.href);
     if(!old||old.priority>priority)queue.set(url.href,{url,priority,source});
   }
-  function finding(out,url,from,priority){
+  function finding(out,url,from,priority,{groupPageEvidence=false,affectedPages}={}){
     const store=out.state==='verified'?verified:manual;
-    const item={...out,url,from,priority};
+    const item={...out,url,from,priority,...(affectedPages?{affectedPages}:{})};
+    if(groupPageEvidence&&!singlePage){
+      const key=JSON.stringify([out.state,out.title,out.evidence]);
+      const group=pageFindingGroups.get(key);
+      if(group){
+        const urls=group.affectedPages||[group.url];
+        if(!urls.includes(url))group.affectedPages=[...urls,url];
+        group.priority=Math.min(group.priority,priority);
+        return;
+      }
+      pageFindingGroups.set(key,item);
+    }
     store.push(item);
   }
   async function check(item) {
@@ -81,7 +92,7 @@ export async function fullAudit(start,ownHost,{net,parse,publicURL,singlePage=fa
       if(r.end)landed.add(r.end);
       if(r.error)finding(r.error,r.url,r.item.source,r.item.priority);
       const signals=r.parsed?pageEvidence(r.parsed,r.end,r.robotsHeader):null;
-      if(signals)for(const f of signals.findings)finding(f,r.end,r.item.source,12+r.item.priority);
+      if(signals)for(const f of signals.findings)finding(f,r.end,r.item.source,12+r.item.priority,{groupPageEvidence:true});
       const scan=singlePage&&r.parsed?scanEvidence(r.parsed,r.end,signals.title):null;
       if(scan)for(const f of scan.findings){
         const {rank,...result}=f;
@@ -138,17 +149,20 @@ export async function fullAudit(start,ownHost,{net,parse,publicURL,singlePage=fa
   }
   for (const group of titleGroups.values()) if(group.size>1){
     const urls=[...group];
-    finding({state:'manual',title:'More than one page uses the same title',evidence:urls.length+' sampled pages share a title. Also found at '+urls[1]+'. Check whether they should target different searches.'},urls[0],null,22);
+    finding({state:'manual',title:'More than one page uses the same title',evidence:'These pages share the same title. Check whether they should target different searches.'},urls[0],null,22,{affectedPages:urls});
   }
   const ranked=verified.sort((a,b)=>a.priority-b.priority);
   if(singlePage)manual.sort((a,b)=>a.priority-b.priority);
   const priorities=ranked.slice(0,3),checked=pages.filter(p=>p.state==='HTML checked').length;
   const coverage=checked?(singlePage?'The entered page had readable HTML. Links were found but were not visited.':checked+' of '+pages.length+' sampled HTTPS page(s) had readable HTML.'):'No sampled page HTML was checked. Contact paths and links were not assessed.';
   const focus=singlePage?selectScanFocus(checked,ranked,manual):null;
+  const noteFinding=f=>f.affectedPages
+    ?['- '+f.title+' ('+f.affectedPages.length+' sampled pages) — '+f.evidence,...f.affectedPages.map(url=>'  '+url)]
+    :['- '+f.title+' at '+f.url+' — '+f.evidence];
   const note=[(singlePage?'Website page scan: ':'Website audit: ')+entered,coverage,
     ...(focus?['Start here ('+focus.level+'): '+focus.action,'Why: '+focus.evidence]:[]),
     ...(singlePage?(pages[0].observations||[]).filter(x=>x.label!=='Not tested').map(x=>x.label+': '+x.evidence):[]),
-    ...(priorities.length?priorities.map(f=>'- '+f.title+' at '+f.url+' — '+f.evidence):[checked?'No verified priority issues in this sample.':'No page-content verdict was made.']),
-    ...(manual.length?[(singlePage?'Manual review: '+manual.map(f=>f.title).slice(0,3).join('; ')+(manual.length>3?'; plus '+(manual.length-3)+' more':'')+'. ':manual.length+' result(s) need a manual check. ')+'These are not confirmed defects.']:[])].join('\n');
+    ...(priorities.length?priorities.flatMap(noteFinding):[checked?'No verified priority issues in this sample.':'No page-content verdict was made.']),
+    ...(manual.length?[(singlePage?'Manual review: '+manual.map(f=>f.title).slice(0,3).join('; ')+(manual.length>3?'; plus '+(manual.length-3)+' more':'')+'. ':manual.length+' result(s) need a manual check. ')+'These are not confirmed defects.',...(!singlePage?manual.filter(f=>f.affectedPages).slice(0,3).flatMap(noteFinding):[])]:[])].join('\n');
   return {page:entered,singlePage,pages,focus,priorities,additional:ranked.slice(3),manual,coverage,sitemap,remaining:queue.size,checked,note};
 }

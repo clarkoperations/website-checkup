@@ -685,3 +685,40 @@ test('Page Scan includes mobile zoom evidence in its top action using only the o
   assert.match(r.note,/Start here.*Remove the mobile zoom restriction/);
   assert.equal(r.manual.length,0);
 });
+
+test('Full Audit groups identical HTML evidence before ranking, without hiding different settings or failed URLs',async()=>{
+  const {fullAudit}=await import('./dist/server/full-audit.mjs');
+  const root='https://example.org',requests=[];
+  const r=await fullAudit(new URL(root+'/'),'tool.test',{publicURL,
+    net:async url=>{
+      requests.push(url.pathname);
+      return {url,status:['/old','/gone','/sitemap.xml'].includes(url.pathname)?404:200,html:url.pathname};
+    },
+    parse:async path=>({top:new Set(),links:path==='/'?['/contact','/about','/services','/old','/gone'].map(href=>({href,text:href})):[],seo:{
+      title:path,description:path==='/'?'Home description':'',canonical:[],robots:[],lang:'en',
+      viewport:path==='/services'?'maximum-scale=1.5':'user-scalable=no'}})});
+  const verify=[...r.priorities,...r.additional];
+  const [group,variant]=verify.filter(x=>x.title.includes('restrict mobile zoom'));
+  assert.deepEqual(group.affectedPages,[root+'/',root+'/contact',root+'/about']);
+  assert.match(variant.evidence,/maximum-scale=1.5/);
+  assert.equal(variant.affectedPages,undefined);
+  assert.deepEqual(verify.filter(x=>x.title==='Page not found').map(x=>x.url).sort(),[root+'/gone',root+'/old']);
+  assert.deepEqual(r.manual.find(x=>x.title==='No meta description detected').affectedPages,[root+'/contact',root+'/about',root+'/services']);
+  assert.match(r.note,/zoom \(3 sampled pages\)/);
+  assert.match(r.note,/No meta description detected \(3 sampled pages\)/);
+  assert.deepEqual(requests.slice().sort(),['/','/about','/contact','/gone','/old','/services','/sitemap.xml']);
+});
+
+test('grouped audit findings show each affected page once in the report used for printing',async()=>{
+  const {runInNewContext}=await import('node:vm'),{readFileSync}=await import('node:fs');
+  const html=readFileSync(new URL('./index.html',import.meta.url),'utf8');
+  const start=html.indexOf('function showAudit('),end=html.indexOf("$('form').addEventListener",start);
+  const nodes=new Map(),make=()=>({children:[],replaceChildren(){this.children=[];},append(el){this.children.push(el);}});
+  const get=id=>{if(!nodes.has(id))nodes.set(id,make());return nodes.get(id);};
+  const urls=['https://example.org/','https://example.org/contact'];
+  const data={singlePage:false,page:urls[0],checked:2,remaining:0,pages:[],additional:[],manual:[],
+    priorities:[{title:'Zoom restricted',url:urls[0],evidence:'Zoom setting in HTML.',affectedPages:urls}]};
+  const add=(el,tag,txt)=>el.append(txt);
+  runInNewContext(html.slice(start,end)+'showAudit(data);',{data,$:get,add,document:{createElement:make,dispatchEvent(){}},CustomEvent:class{}});
+  assert.deepEqual(get('audit-priorities').children[0].children,['Zoom restricted','Zoom setting in HTML.','Found on 2 sampled pages:',...urls]);
+});
