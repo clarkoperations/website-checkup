@@ -1,5 +1,11 @@
 # Changelog
 
+## v0.4.8 · 2026-12-11
+
+- Page Scan flags image-only links and buttons when checked markup offers no discernible name. Decorative standalone images and controls with an apparent label are not flagged by this check.
+- Include counts and example same-site paths (without query strings) in the report. This is a prompt to verify the rendered control, not a screen-reader or conformance test.
+- No extra requests or daily allowance use.
+
 ## v0.4.7 · 2026-12-11
 
 - Prioritize contact and booking links whose sampled destination returned HTTP 404 or 410. Show the link wording and source pages in the report and exports.

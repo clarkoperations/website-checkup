@@ -125,19 +125,29 @@ export function collectScan(rewriter,html) {
   }}).on('img',{element(e){
     if(hiddenDepth||!visible(e))return;
     images++;
+    if(control){
+      control.hasImage=true;
+      if(clean(e.getAttribute('alt')))control.imageAlt=true;
+    }
     if(!/^[1-9]\d*$/.test(e.getAttribute('width')||'')||!/^[1-9]\d*$/.test(e.getAttribute('height')||''))imagesWithoutDimensions++;
   }});
-  rewriter.on('[hidden], [aria-hidden], [style]',{element(e){
-    if(visible(e))return;
-    try{e.onEndTag(()=>{hiddenDepth--;});hiddenDepth++;}catch{/* Void element; checked directly. */}
+  rewriter.on('template, noscript, [hidden], [aria-hidden], [style]',{element(e){
+    if(!['template','noscript'].includes(e.tagName)&&visible(e))return;
+    try{if(e.canHaveContent===false)return;e.onEndTag(()=>{hiddenDepth--;});hiddenDepth++;}catch{/* Void element; checked directly. */}
   }})
     .on('h1',{element(e){if(hiddenDepth||!visible(e)||headings.length>=12)return;const row={text:''};heading=row;headings.push(row);e.onEndTag(()=>{if(heading===row)heading=null;});},text(t){if(heading)capture(heading,t);}})
     .on('a[href],button',{element(e){
       if(controls.length>=350||hiddenDepth||!visible(e))return;
-      const row={text:'',aria:e.getAttribute('aria-label')||'',title:e.getAttribute('title')||'',refs:clean(e.getAttribute('aria-labelledby')),kind:e.tagName==='button'?'Button':'Link',imageAlt:false};
+      const row={text:'',aria:e.getAttribute('aria-label')||'',title:e.getAttribute('title')||'',refs:clean(e.getAttribute('aria-labelledby')),kind:e.tagName==='button'?'Button':'Link',
+        id:e.getAttribute('id')||'',href:(e.getAttribute('href')||'').slice(0,2048),wrap:label&&!label.id?label:null,
+        nonNative:!!clean(e.getAttribute('role')),disabled:e.hasAttribute('disabled'),imageAlt:false,hasImage:false,alternative:false};
       controls.push(row);control=row;e.onEndTag(()=>{if(control===row)control=null;});
     },text(t){if(control)capture(control,t);}})
-    .on('a img[alt],button img[alt]',{element(e){if(control&&clean(e.getAttribute('alt')))control.imageAlt=true;}})
+    .on('svg, object, [aria-label], [aria-labelledby], [title]',{element(e){
+      // A descendant may supply a name that requires a live accessibility tree
+      // to resolve. Treat it as a reason not to make an automated suggestion.
+      if(control&&!hiddenDepth&&visible(e))control.alternative=true;
+    }})
     .on('label',{element(e){
       if(labels.length>=350)return;
       const row={id:e.getAttribute('for')||'',text:'',aria:e.getAttribute('aria-label')||''};
@@ -176,6 +186,9 @@ export function collectScan(rewriter,html) {
       preview,images,imagesWithoutDimensions,businessContact:schema.contact,
       headings:headings.map(x=>clean(x.text)).filter(Boolean),
       vague:controls.flatMap(x=>{const title=(clean(x.aria)||clean(x.text)||clean(x.title));return !x.imageAlt&&!refText(x.refs)&&genericControl.test(title)?[{kind:x.kind,text:title}]:[];}),
+      imageControlsWithoutName:controls.filter(x=>x.hasImage&&!x.imageAlt&&!x.alternative&&!x.disabled&&!x.nonNative&&
+        !clean(x.text)&&!clean(x.aria)&&!clean(x.title)&&!x.refs&&!explicit.has(x.id)&&!labelText(x.wrap))
+        .map(x=>({kind:x.kind,href:x.href})),
       unlabeled:fields.filter(x=>!clean(x.aria)&&!refText(x.refs)&&!clean(x.title)&&!labelText(x.wrap)&&!explicit.has(x.id)).map(x=>x.type),
       location:street.test(words)?'page text':schema.address?'structured data':null,
       hours:times.test(words)?'page text':schema.hours?'structured data':null
@@ -328,6 +341,21 @@ export function scanEvidence(parsed,url,title) {
     const fields=[...new Set(signals.unlabeled)].slice(0,5).map(x=>names[x]||x+' field');
     add('verified','Form fields have no label in the checked HTML',
       signals.unlabeled.length+(signals.unlabeled.length===1?' field without':' fields without')+' a label I could verify: '+fields.join(', ')+'. Check the rendered form, then give each affected field a descriptive label.',10,'Check whether the flagged form fields have clear labels in the browser.');
+  }
+  const imageControls=signals.imageControlsWithoutName||[];
+  if(imageControls.length){
+    const linkCount=imageControls.filter(x=>x.kind==='Link').length,buttonCount=imageControls.length-linkCount;
+    const counts=[linkCount&&linkCount+' image link'+(linkCount===1?'':'s'),buttonCount&&buttonCount+' image button'+(buttonCount===1?'':'s')].filter(Boolean).join(' and ');
+    const paths=new Set();
+    for(const item of imageControls)if(item.href&&paths.size<3)try{
+      const dest=new URL(item.href,base);
+      if(dest.origin===new URL(page).origin)paths.add(dest.pathname.slice(0,110));
+    }catch{}
+    add('manual','Check labels on image-only links and buttons',
+      'No text label or image alt text was found for '+counts+' in the checked HTML.'+
+      (paths.size?' Same-site destinations include '+[...paths].join(', ')+'.':'')+
+      ' Verify in the rendered page. If unnamed, label the action or destination, not the image’s appearance.',17,
+      'Check whether the flagged image links or buttons have a label that explains what they do.');
   }
   if(signals.vague.length){
     const kinds=[...new Set(signals.vague.map(x=>x.kind.toLowerCase()))];

@@ -785,3 +785,49 @@ test('Full Audit names sampled inquiry links to missing pages without rechecking
   assert.equal(new Set(requests).size,requests.length);
   assert.equal(requests.length,7);
 });
+
+test('Page Scan distinguishes image-only controls with no static name from decorative or named controls',async()=>{
+  const {collectScan,scanEvidence}=await import('./dist/server/page-evidence.mjs');
+  const handlers=new Map(),rewriter={on(key,handler){handlers.set(key,handler);return this;}};
+  const collect=collectScan(rewriter,'');
+  const emit=(key,tagName,attrs={})=>{
+    let end=()=>{};handlers.get(key).element({tagName,canHaveContent:tagName!=='img',hasAttribute:k=>Object.hasOwn(attrs,k),getAttribute:k=>attrs[k]??null,onEndTag:fn=>{end=fn;}});
+    return ()=>end();
+  };
+  const controls='a[href],button';const maybeName='svg, object, [aria-label], [aria-labelledby], [title]';
+  const image=(tag,attrs,img,body)=>{
+    const close=emit(controls,tag,attrs);
+    emit('img','img',img);
+    body?.();close();
+  };
+  emit('img','img',{alt:''}); // A decorative standalone image is not a control.
+  image('a',{href:'/appointments/?source=campaign'},{alt:''});
+  image('button',{},{src:'save.svg'});
+  image('a',{href:'/shop'},{alt:'Shop'});
+  image('a',{href:'/contact','aria-label':'Contact us'},{alt:''});
+  image('button',{'aria-labelledby':'label-from-script'},{alt:''});
+  image('button',{title:'Print'},{alt:''});
+  image('button',{disabled:''},{alt:''});
+  image('button',{}, {alt:''},()=>handlers.get(controls).text({text:'Save'}));
+  image('button',{}, {alt:''},()=>emit(maybeName,'svg'));
+  image('a',{href:'/hidden'}, {hidden:'',alt:''});
+  const result=collect();
+  assert.deepEqual(result.imageControlsWithoutName,[{kind:'Link',href:'/appointments/?source=campaign'},{kind:'Button',href:''}]);
+  const report=scanEvidence({scan:result,links:[]},'https://example.org/','Example shop');
+  assert.equal(report.findings.length,1);
+  assert.equal(report.findings[0].state,'manual');
+  assert.match(report.findings[0].evidence,/1 image link and 1 image button.*\/appointments\//);
+  assert.doesNotMatch(report.findings[0].evidence,/campaign|\/hidden/);
+});
+
+test('image-only control evidence is included in Page Scan using its original request',async()=>{
+  const {fullAudit}=await import('./dist/server/full-audit.mjs');
+  const target=new URL('https://example.org/'),seen=[];
+  const r=await fullAudit(target,'tool.test',{singlePage:true,publicURL,
+    net:async url=>{seen.push(url.href);return {url,status:200,html:'fixture'};},
+    parse:async()=>({links:[],top:new Set(),seo:{title:'About the shop',description:'About',canonical:[],robots:[],viewport:'width=device-width',lang:'en'},
+      scan:{vague:[],unlabeled:[],headings:[],imageControlsWithoutName:[{kind:'Link',href:'/shop'}]}})});
+  assert.deepEqual(seen,[target.href]);assert.equal(r.focus.level,'Verify in a browser');
+  assert.match(r.note,/Start here.*flagged image links or buttons/);
+  assert.match(r.note,/Why:.*\/shop/);
+});

@@ -4,6 +4,8 @@ This version runs as a Cloudflare Worker on an owner-private ChatGPT Site. Sign 
 
 ## What the report means
 
+- Page Scan checks image-only links and buttons for a name in the existing HTML. It distinguishes these from standalone decorative images and skips controls with text, alt text, a declared label, or other possible naming markup. Findings are browser follow-ups, not screen-reader test results. See [W3C’s functional images guide](https://www.w3.org/WAI/tutorials/images/functional/).
+
 - Full Audit prioritizes a missing page when already-checked HTML links to it as a contact or booking route. It shows the number of sampled source pages and up to three examples with link wording where available. Only sampled destinations with HTTP 404 or 410 qualify. It does not click links in a browser, submit forms, or add requests.
 
 - Full Audit cross-checks the canonical tag (the page’s preferred URL for search) against exact final URLs already sampled. It reports observed HTTP 404/410 or an explicit noindex directive at the target. It does not request new URLs, treat a blocked or unsampled target as broken, or determine what Google actually indexed. See [Google’s canonical URL guide](https://developers.google.com/search/docs/crawling-indexing/consolidate-duplicate-urls).
