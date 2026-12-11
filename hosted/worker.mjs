@@ -160,9 +160,41 @@ export function collectContactMarkup(rewriter){
   return {inactive:e=>depth>0||(e?isContactHidden(e):false),markers:()=>contactMarkers(chunks.join(''),protectedEmail)};
 }
 
+// Several selectors can match the same element. In HTMLRewriter runtimes
+// that retain only the last end-tag hook, a later collector would replace
+// the visibility reset, leaving the rest of the page marked inactive.
+// Start a shared queue before the matching selectors run. The first
+// registration installs the native callback and preserves its normal errors
+// (for example, on void tags); later registrations only append to the queue.
+export function multiplexEndTags(native) {
+  let pending;
+  native.on('*',{element(){pending=[];}});
+  const api={
+    on(selector,handlers){
+      if(!handlers.element){native.on(selector,handlers);return api;}
+      native.on(selector,{...handlers,element(element){
+        const callbacks=pending;
+        const wrapped=new Proxy(element,{get(target,key){
+          if(key==='onEndTag')return callback=>{
+            if(!callbacks.length)target.onEndTag(tag=>{for(const fn of callbacks)fn(tag);});
+            callbacks.push(callback);
+          };
+          const value=Reflect.get(target,key,target);
+          return typeof value==='function'?value.bind(target):value;
+        }});
+        handlers.element(wrapped);
+      }});
+      return api;
+    },
+    onDocument(handlers){native.onDocument(handlers);return api;},
+    transform(response){return native.transform(response);}
+  };
+  return api;
+}
+
 export async function parse(html, {extended=false,scan=false}={}) {
   const links=[], top=new Set(), ids=new Set(); let current, baseHref=null;
-  const rewriter=new HTMLRewriter();
+  const rewriter=multiplexEndTags(new HTMLRewriter());
   const sourceContact=collectContactMarkup(rewriter);
   const nav={element(e){const href=e.getAttribute('href');if(href&&!sourceContact.inactive(e))top.add(href.trim());}};
   rewriter.on('header a',nav).on('nav a',nav).on('a',{

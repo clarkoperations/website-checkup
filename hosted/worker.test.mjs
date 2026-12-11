@@ -1203,3 +1203,35 @@ test('Full Audit shows where ordinary broken links were found and distinguishes 
   assert.deepEqual(new Set(visited),new Set(['/','/info','/old','/archive','/sitemap.xml']));
   assert.equal(visited.length,5);
 });
+
+test('overlapping visibility and ID handlers do not overwrite one another at the end of a tag',async()=>{
+  const {collectContactMarkup,multiplexEndTags}=await import('./dist/server/index.js');
+  const registrations=[];
+  const native={on(s,h){registrations.push([s,h]);return this;},onDocument(h){return this;},transform(r){return r;}};
+  const rw=multiplexEndTags(native),contact=collectContactMarkup(rw),refEnds=[];
+  rw.on('[id]',{element(e){e.onEndTag(()=>refEnds.push(e.getAttribute('id')));}});
+  rw.transform(null);
+  function start(tag,attrs,match){
+    let end;
+    for(const [key,h] of registrations)if(key==='*'||match.includes(key)){
+      // Each matching selector can receive a distinct wrapper; the runtime
+      // still keeps only the last end callback for this start tag.
+      h.element({tagName:tag,canHaveContent:true,
+        hasAttribute:k=>Object.hasOwn(attrs,k),getAttribute:k=>attrs[k]??null,onEndTag:fn=>{end=fn;}});
+    }
+    return ()=>end?.({});
+  }
+  const selector=registrations[1][0];
+  const script=start('script',{id:'theme-script'},[selector,'[id]']);
+  assert.equal(contact.inactive(),true);
+  script();
+  assert.deepEqual(refEnds,['theme-script']);
+  assert.equal(contact.inactive(),false);
+  const outer=start('div',{id:'hidden-wrapper',hidden:''},[selector,'[id]']);
+  const inner=start('div',{id:'hidden-child',style:'display:none'},[selector,'[id]']);
+  inner();
+  assert.equal(contact.inactive(),true);
+  outer();
+  assert.equal(contact.inactive(),false);
+  assert.deepEqual(refEnds,['theme-script','hidden-child','hidden-wrapper']);
+});

@@ -4,6 +4,8 @@ This version runs as a Cloudflare Worker on an owner-private ChatGPT Site. Sign 
 
 ## What the report means
 
+- Page Scan detects link and contact evidence after theme scripts and hidden sections without counting the hidden sections themselves. A missing route in the scan is still a limitation of the checked HTML, not proof visitors cannot contact the business.
+
 - When a sampled address returns 404 or 410, Full Audit identifies up to three sampled pages linking to it and says whether the address appeared in the sitemap. Contact and booking links still take priority. Links outside the sample or hidden in the checked markup are not attributed.
 
 - Full Audit shows which contact options were detected in the sampled HTML. It counts distinct final pages even when multiple links redirect to the same page, and distinguishes clickable phone and email links from details in text. It does not test calls, email delivery, or form submissions.

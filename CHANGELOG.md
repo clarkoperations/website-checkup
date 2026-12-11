@@ -1,5 +1,10 @@
 # Changelog
 
+## v0.4.21 · 2026-12-11
+
+- Fix a Page Scan false negative where an element ID handler could replace the callback that ends hidden markup. Normal links and contact text after theme scripts and styles are now detected again.
+- Reproduce the failure against The Burg Coffee & Kitchen and cover overlapping and nested HTML handlers in tests. Hidden and template links still do not count as usable routes. No additional requests or checks.
+
 ## v0.4.20 · 2026-12-11
 
 - Full Audit lists the sampled pages and link labels pointing to an address that returned 404 or 410, including ordinary links as well as contact and booking links.
