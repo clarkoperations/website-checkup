@@ -1,5 +1,11 @@
 # Changelog
 
+## v0.3.8 · 2026-12-11
+
+- Add social preview tags and image-sizing evidence to Page Scan without loading extra pages or assets.
+- Distinguish inquiry form markup from login, signup, upload, and unverified embeds. No submissions are tested.
+- Keep the same single-page fetch and daily audit allowance exemption.
+
 ## v0.3.7 · 2026-12-08
 
 - Open PageSpeed Insights in the current tab to avoid mobile browser popup restrictions.

@@ -4,6 +4,8 @@ This version runs as a Cloudflare Worker on an owner-private ChatGPT Site. Sign 
 
 ## What the report means
 
+- Page Scan checks social share metadata and explicit image dimensions in the same HTML response. It does not fetch images, render a social card, or measure layout shift. An anonymous form or embed is shown as something to verify, not a confirmed contact path. Page Scan still uses no daily audit allowance.
+
 - In **Quick Link Check**, submit one public page URL. The check samples up to 12 internal page links, prioritizing the contact destination and navigation. HTTP 404 and 410 count as broken; blocked, failed, or inconclusive requests need a manual check.
 - The Quick Link Check recommendation uses what the check actually found. A broken contact destination takes priority. The tool recognizes plain-text email addresses and common formatted phone numbers as well as clickable links. A contact form on the checked page counts even without a separate Contact link. The check does not submit forms or verify delivery. It asks for a browser check when it cannot verify a contact route and never recommends adding contact information just because it was not detected.
 - The tool reads page markup. It does not render JavaScript, submit forms, verify delivery, or make changes to a website. Review findings before using them in outreach.

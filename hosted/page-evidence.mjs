@@ -42,12 +42,63 @@ const genericTitle=/^(?:home(?:page)?|welcome(?: to (?:our|the) (?:site|website)
 const fieldsOfInterest=new Set(['text','email','tel','textarea','select','number','url','date','search','checkbox','radio','password','file']);
 const visible=e=>!e.hasAttribute('hidden')&&e.getAttribute('aria-hidden')?.toLowerCase()!=='true'&&
   !/(?:^|;)\s*(?:display\s*:\s*none|visibility\s*:\s*hidden)\s*(?:!important\s*)?(?:;|$)/i.test(e.getAttribute('style')||'');
+const inquiryHint=/\b(?:contact|inquir(?:y|ies)|enquir(?:y|ies)|quote|consultation|get in touch|book(?:ing)?|appointment|message)\b/i;
+const nonInquiry=/\b(?:newsletter|subscribe|subscription|sign up|signup|sign in|login|search|survey|feedback|review|upload|application)\b/i;
+const hintWords=value=>clean(value).replace(/([a-z])([A-Z])/g,'$1 $2').replace(/[_-]+/g,' ');
+export function classifyInquiry({hint='',reply=false,message=false,submit=false,password=false}={}){
+  const name=hintWords(hint);
+  if(password||nonInquiry.test(name))return 'other';
+  if(submit&&reply&&(message||inquiryHint.test(name)))return 'inquiry';
+  return 'unverified';
+}
+export function collectInquiry(rewriter){
+  let current=null, embed=false, found=false, uncertain=false, hiddenDepth=0;
+  rewriter.on('template, noscript, [hidden], [aria-hidden], [style]',{element(e){
+    if(!['template','noscript'].includes(e.tagName)&&visible(e))return;
+    try{if(e.canHaveContent===false)return;e.onEndTag(()=>{hiddenDepth--;});hiddenDepth++;}catch{}
+  }})
+    .on('form',{element(e){
+      if(hiddenDepth||!visible(e))return;
+      const form={hint:['id','name','aria-label','title','action'].map(k=>e.getAttribute(k)||'').join(' ').slice(0,700)};
+      current=form;e.onEndTag(()=>{if(current===form)current=null;const type=classifyInquiry(form);found||=type==='inquiry';uncertain||=type==='unverified';});
+    }})
+    .on('form input, form textarea, form button',{element(e){
+      if(!current||hiddenDepth||!visible(e)||e.hasAttribute('disabled'))return;
+      const type=(e.getAttribute('type')||(e.tagName==='button'?'submit':'text')).toLowerCase();
+      if(type==='hidden')return;
+      const name=hintWords(['name','id','autocomplete','aria-label','placeholder'].map(k=>e.getAttribute(k)||'').join(' '));
+      current.reply||=type==='email'||type==='tel'||(type==='text'&&/\b(?:email|e mail|phone|telephone|tel)\b/i.test(name));
+      current.message||=e.tagName==='textarea';
+      current.submit||=type==='submit'||type==='image';
+      current.password||=type==='password';
+    }})
+    .on('[data-hs-forms-root], .hbspt-form, .wpforms-container, .wpcf7, .gform_wrapper, iframe[src]',{element(e){
+      if(hiddenDepth||!visible(e))return;
+      if(e.tagName!=='iframe'){embed=true;return;}
+      const src=e.getAttribute('src')||'';
+      try{const url=new URL(src,'https://invalid.example/');if(/(?:^|\.)hsforms\.(?:com|net)$/i.test(url.hostname)||url.hostname==='docs.google.com'&&url.pathname.startsWith('/forms/'))embed=true;}catch{}
+    }});
+  return ()=>({hasForm:found,unverifiedForm:!found&&(embed||uncertain)});
+}
 function capture(target,t,limit=240){
   if(target.text.length<limit)target.text+=t.text.slice(0,limit-target.text.length);
 }
 export function collectScan(rewriter,html) {
   const fields=[],labels=[],headings=[],controls=[],refs=new Map(),schemas=[];
   let heading,control,label,ref,ld,hiddenDepth=0;
+  const preview={title:false,image:false,description:false};
+  let images=0,imagesWithoutDimensions=0;
+  rewriter.on('head meta[property], head meta[name]',{element(e){
+    const key=(e.getAttribute('property')||e.getAttribute('name')||'').toLowerCase().trim();
+    if(!clean(e.getAttribute('content')))return;
+    if(/^(?:og|twitter):title$/.test(key))preview.title=true;
+    if(/^(?:og|twitter):description$/.test(key))preview.description=true;
+    if(/^(?:og|twitter):image(?::url)?$/.test(key))preview.image=true;
+  }}).on('img',{element(e){
+    if(hiddenDepth||!visible(e))return;
+    images++;
+    if(!/^[1-9]\d*$/.test(e.getAttribute('width')||'')||!/^[1-9]\d*$/.test(e.getAttribute('height')||''))imagesWithoutDimensions++;
+  }});
   rewriter.on('[hidden], [aria-hidden], [style]',{element(e){
     if(visible(e))return;
     try{e.onEndTag(()=>{hiddenDepth--;});hiddenDepth++;}catch{/* Void element; checked directly. */}
@@ -107,6 +158,7 @@ export function collectScan(rewriter,html) {
     const explicit=new Set(labels.filter(x=>x.id&&labelText(x)).map(x=>x.id));
     const refText=x=>!!x&&x.split(/\s+/).some(id=>clean(refs.get(id)?.text));
     return {
+      preview,images,imagesWithoutDimensions,
       headings:headings.map(x=>clean(x.text)).filter(Boolean),
       vague:controls.flatMap(x=>{const title=(clean(x.aria)||clean(x.text)||clean(x.title));return !x.imageAlt&&!refText(x.refs)&&genericControl.test(title)?[{kind:x.kind,text:title}]:[];}),
       unlabeled:fields.filter(x=>!clean(x.aria)&&!refText(x.refs)&&!clean(x.title)&&!labelText(x.wrap)&&!explicit.has(x.id)).map(x=>x.type),
@@ -142,6 +194,12 @@ export function scanEvidence(parsed,url,title) {
     {label:'Location',evidence:signals.location?'Street address detected in '+signals.location+'.':'Street address not verified here. Not every business should publish one.'},
     {label:'Hours',evidence:signals.hours?'Opening hours detected in '+signals.hours+'.':'Opening hours not verified here. They may be posted elsewhere or not apply.'}
   ];
+  if(parsed.unverifiedForm&&!parsed.hasForm)observations.push({label:'Forms to review',evidence:'A form or embed was detected, but its purpose could not be confirmed. Check the rendered page before counting it as a way to contact the business.'});
+  if(signals.preview){
+    const present=Object.entries(signals.preview).filter(([,value])=>value).map(([key])=>key);
+    observations.push({label:'Social link preview',evidence:present.length?'Preview tags found for '+present.join(', ')+'. How the link actually looks when shared was not checked.':'No social preview title, description, or image tags found in the checked HTML. Platforms may still generate a preview.'});
+  }
+  if(signals.images)observations.push({label:'Image layout',evidence:signals.imagesWithoutDimensions?signals.imagesWithoutDimensions+' of '+signals.images+' image(s) lack explicit width or height attributes. CSS may reserve space; layout shift was not tested.':'All '+signals.images+' detected image(s) have width and height attributes. Layout shift was not tested.'});
   if(signals.unlabeled.length){
     const names={textarea:'message / long-answer field',tel:'phone field',select:'dropdown'};
     const fields=[...new Set(signals.unlabeled)].slice(0,5).map(x=>names[x]||x+' field');

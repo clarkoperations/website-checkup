@@ -76,7 +76,7 @@ export async function fullAudit(start,ownHost,{net,parse,publicURL,singlePage=fa
         finding(result,r.end,r.item.source,rank);
       }
       pages.push({url:r.url,final:r.end,status:r.status,state:r.error?r.error.state==='verified'?'Issue found':'Not verified':'HTML checked',via:r.item.source,
-        observations:scan?.observations,contactForm:r.parsed?.hasForm===true,contactDetails:!!(r.parsed?.markers?.phone||r.parsed?.markers?.email||r.parsed?.markers?.protectedEmail||r.parsed?.links.some(l=>/^(?:tel|mailto):/i.test(l.href))),title:signals?.title||'',viewport:signals?.viewport||null,canonical:signals?.canonical||[]});
+        observations:scan?.observations,contactForm:r.parsed?.hasForm===true,unverifiedForm:r.parsed?.unverifiedForm===true,contactDetails:!!(r.parsed?.markers?.phone||r.parsed?.markers?.email||r.parsed?.markers?.protectedEmail||r.parsed?.links.some(l=>/^(?:tel|mailto):/i.test(l.href))),title:signals?.title||'',viewport:signals?.viewport||null,canonical:signals?.canonical||[]});
       if(!r.parsed)continue;
       for(const l of r.parsed.links.slice(0,300)){
         if(l.href.startsWith('#'))continue;

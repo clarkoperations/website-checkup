@@ -449,3 +449,55 @@ test('PageSpeed uses a same-tab link and keeps a selectable fallback when clipbo
     else delete globalThis.navigator;
   }
 });
+
+test('inquiry form evidence does not mistake uploads, login, or newsletter forms for contact',async()=>{
+  const {classifyInquiry}=await import('./dist/server/page-evidence.mjs');
+  assert.equal(classifyInquiry({reply:true,message:true,submit:true}),'inquiry');
+  assert.equal(classifyInquiry({hint:'requestQuote',reply:true,submit:true}),'inquiry');
+  assert.equal(classifyInquiry({hint:'newsletter opt-in',reply:true,message:true,submit:true}),'other');
+  assert.equal(classifyInquiry({reply:true,password:true,submit:true}),'other');
+  assert.equal(classifyInquiry({hint:'contact',reply:true,message:true}),'unverified');
+  assert.equal(classifyInquiry({hint:'resume-upload',submit:true}),'other');
+  assert.equal(classifyInquiry({reply:true,submit:true}),'unverified');
+});
+
+test('form collection distinguishes visible inquiry fields from a bare embed and a hidden form',async()=>{
+  const {collectInquiry}=await import('./dist/server/page-evidence.mjs');
+  function fixture(){
+    const handlers=new Map(),rewriter={on(key,handler){handlers.set(key,handler);return this;}};
+    const result=collectInquiry(rewriter);
+    const emit=(key,tagName,attrs={})=>{
+      let end=()=>{};handlers.get(key).element({tagName,canHaveContent:tagName!=='input',hasAttribute:k=>Object.hasOwn(attrs,k),getAttribute:k=>attrs[k]??null,onEndTag:fn=>{end=fn;}});
+      return ()=>end();
+    };
+    return {emit,result};
+  }
+  const fields='form input, form textarea, form button';
+  const f=fixture();
+  const end=f.emit('form','form',{id:'contact'});
+  f.emit(fields,'input',{type:'email'});f.emit(fields,'textarea');f.emit(fields,'button');end();
+  assert.deepEqual(f.result(),{hasForm:true,unverifiedForm:false});
+  const other=fixture();
+  other.emit('[data-hs-forms-root], .hbspt-form, .wpforms-container, .wpcf7, .gform_wrapper, iframe[src]','iframe',{src:'https://docs.google.com/forms/d/example/viewform?embedded=true'});
+  assert.deepEqual(other.result(),{hasForm:false,unverifiedForm:true});
+  const hidden=fixture(),close=hidden.emit('template, noscript, [hidden], [aria-hidden], [style]','div',{hidden:''});
+  const hiddenEnd=hidden.emit('form','form',{id:'contact'});
+  hidden.emit(fields,'input',{type:'email'});hidden.emit(fields,'textarea');hidden.emit(fields,'button');hiddenEnd();close();
+  assert.deepEqual(hidden.result(),{hasForm:false,unverifiedForm:false});
+});
+
+test('share-preview and image-sizing evidence use the same one-page request and are not defects',async()=>{
+  const {fullAudit}=await import('./dist/server/full-audit.mjs');
+  const visited=[];
+  const r=await fullAudit(new URL('https://example.org/'),'tool.test',{singlePage:true,publicURL,
+    net:async url=>{visited.push(url.pathname);return {url,status:200,html:'fixture'};},
+    parse:async()=>({links:[{href:'/contact',text:'Contact'}],top:new Set(),unverifiedForm:true,
+      seo:{title:'Residential cleaning',description:'Cleaning',canonical:[],robots:[],viewport:'width=device-width',lang:'en'},
+      scan:{headings:['Residential cleaning'],unlabeled:[],vague:[],preview:{title:true,image:true,description:false},images:4,imagesWithoutDimensions:3}})
+  });
+  assert.deepEqual(visited,['/']);
+  assert.deepEqual(r.priorities,[]);
+  assert.match(r.note,/Forms to review: A form or embed was detected/);
+  assert.match(r.note,/Social link preview: Preview tags found for title, image/);
+  assert.match(r.note,/Image layout: 3 of 4 image\(s\).*layout shift was not tested/i);
+});

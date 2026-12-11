@@ -53,7 +53,7 @@ textarea{display:block;width:100%;min-height:12rem;resize:vertical;margin:0 0 .6
 <div class="mode"><label for="mode">Check type</label><select id="mode"><option value="scan">Page Scan</option><option value="quick">Quick link check</option><option value="full">Full audit</option></select></div>
 <label for="url">Public page URL</label>
 <div class="entry"><input id="url" name="url" placeholder="clarkoperations.com" inputmode="url" autocomplete="off" spellcheck="false" maxlength="2048" required><button id="run">Scan page</button></div>
-<p id="mode-help" class="muted">Reads one page and finds contact details, links, and common search issues. It does not visit the links or use the daily audit allowance.</p>
+<p id="mode-help" class="muted">Reads one page for contact paths, search and accessibility signals, social preview tags, and image sizing. It does not visit links or use the daily audit allowance.</p>
 <p class="muted">Quick link checks and Full Audits share the daily allowance. No forms are submitted.</p>
 </form>
 <div id="status" role="status" aria-live="polite"></div>
@@ -272,7 +272,7 @@ $('mode').addEventListener('change', () => {
   const mode = $('mode').value;
   $('mode-help').textContent = mode==='full'
     ? 'Samples up to 10 pages. Uses one of the daily checks.'
-    : mode==='quick'?'Tests up to 12 links. Uses one of the daily checks.':'Reads one page and finds contact details, links, and common search issues. It does not visit the links or use the daily audit allowance.';
+    : mode==='quick'?'Tests up to 12 links. Uses one of the daily checks.':'Reads one page for contact paths, search and accessibility signals, social preview tags, and image sizing. It does not visit links or use the daily audit allowance.';
   $('run').textContent = mode==='full'?'Run audit':mode==='quick'?'Check links':'Scan page';
 });
 function showAudit(data) {
@@ -309,6 +309,7 @@ function showAudit(data) {
     } else {
       if (row.contactDetails) add(li,'span','Phone or email details detected.','audit-line');
       if (row.contactForm) add(li,'span','Contact form detected. Submission was not tested.','audit-line');
+      if (row.unverifiedForm) add(li,'span','A form or embed was detected. Check its purpose in a browser.','audit-line');
     }
     $('audit-pages').append(li);
   }
@@ -343,6 +344,7 @@ $('form').addEventListener('submit', async event => {
     const manual = data.checks.filter(item => item.state === 'Needs a manual check').length;
     for (const label of [`${data.checks.length} links sampled`, `${broken} broken`, `${manual} need a manual check`, `${data.phone_count} phone · ${data.email_count} email links`]) add($('tags'), 'span', label, 'tag');
     if (data.landingForm) add($('contacts'), 'li', 'Contact form detected on this page. Submission and delivery were not tested.');
+    if (data.unverifiedForm) add($('contacts'), 'li', 'A form or embed was detected. Check its purpose in a browser.');
     if (!data.contacts.length && !data.landingForm) add($('contacts'), 'li', 'No separate on-site contact link verified from the page HTML.');
     if (data.contactTextDetected) add($('contacts'), 'li', 'Phone or email details were detected in the page text or markup.');
     for (const item of data.contacts.slice(0, 5)) add($('contacts'), 'li',

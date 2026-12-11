@@ -1,4 +1,4 @@
-import {collectScan} from './page-evidence.mjs';
+import {collectScan,collectInquiry} from './page-evidence.mjs';
 import HTML from './html.mjs';
 import LIGHTHOUSE from './lighthouse-script.mjs';
 import {fullAudit} from './full-audit.mjs';
@@ -129,7 +129,7 @@ export function contactText(html='') {
 function hasContactText(markers={}){return !!(markers.email||markers.phone||markers.protectedEmail);}
 
 export async function parse(html, {extended=false,scan=false}={}) {
-  const links=[], top=new Set(), ids=new Set(); let current, hasForm=false;
+  const links=[], top=new Set(), ids=new Set(); let current;
   const nav={element(e){const href=e.getAttribute('href');if(href)top.add(href.trim());}};
   const rewriter=new HTMLRewriter().on('header a',nav).on('nav a',nav).on('a',{
     element(e){
@@ -140,13 +140,8 @@ export async function parse(html, {extended=false,scan=false}={}) {
     },
     text(t){if(current&&current.text.length<300)current.text+=t.text;}
   })
-    .on('[id]',{element(e){ids.add(e.getAttribute('id'));}})
-    .on('form textarea, form input[type="file"]',{element(){hasForm=true;}})
-    .on('[data-hs-forms-root], .hbspt-form, .wpforms-container, .wpcf7, .gform_wrapper',{element(){hasForm=true;}})
-    .on('script[src], iframe[src]',{element(e){
-      const src=e.getAttribute('src')||'';
-      if(/(?:hsforms\.(?:com|net)|\/embed\/forms\/|docs\.google\.com\/forms\/)/i.test(src))hasForm=true;
-    }});
+    .on('[id]',{element(e){ids.add(e.getAttribute('id'));}});
+  const inquiry=collectInquiry(rewriter);
   const seo={title:'',description:'',canonical:[],robots:[],viewport:'',lang:'',imagesMissingAlt:0};
   if(extended){
     rewriter.on('html',{element(e){seo.lang=(e.getAttribute('lang')||'').slice(0,50).trim();}})
@@ -165,7 +160,7 @@ export async function parse(html, {extended=false,scan=false}={}) {
   }
   const scanResult=scan?collectScan(rewriter,html):null;
   await rewriter.transform(new Response(html,{headers:{'Content-Type':'text/html; charset=utf-8'}})).arrayBuffer();
-  return {links,top,hasForm,ids,markers:contactText(html),...(extended?{seo}:{}),...(scanResult?{scan:scanResult()}:{})};
+  return {links,top,...inquiry(),ids,markers:contactText(html),...(extended?{seo}:{}),...(scanResult?{scan:scanResult()}:{})};
 }
 
 export function chooseNext({primary, contactCheck, profile, broken, unclear, external, direct, landingForm=false}) {
@@ -267,6 +262,7 @@ export async function audit(start, ownHost, net=fetchPage, parser=parse) {
   const contact=landingForm?'Contact form detected on the checked page; submission and delivery were not tested.':primary?((primary.labels[0]||'Contact link')+' found '+(primary.top?'in header/navigation markup':'elsewhere on the page')+': '+primary.url+'.'):landingDirect?'Contact details found in the page markup; no separate on-site contact link verified.':'Contact route not verified from the page HTML.';
   const note=[
     'Website checkup: '+page.url.href, 'Contact path: '+contact,
+    ...(parsed.unverifiedForm&&!landingForm?['A form or embed was detected, but its purpose needs browser review.']:[]),
     'Clickable details on landing page: '+phones.size+' phone link(s), '+emails.size+' email link(s).',
     'Contact details in landing-page text: '+(hasContactText(markers)?'detected or indicated in the markup.':'not verified; the browser may show additional information.'),
     'Links: '+checks.length+' sampled of '+candidates.size+' eligible; '+broken.length+' returned 404/410; '+unclear.length+' need a manual check.',
@@ -274,7 +270,7 @@ export async function audit(start, ownHost, net=fetchPage, parser=parse) {
     'Next step: '+recommendation.action,
     'Why: '+recommendation.reason
   ].join('\n');
-  return {page:page.url.href,contacts:cs,phone_count:phones.size,email_count:emails.size,eligible:candidates.size,checks,recommendation,contactTextDetected:hasContactText(markers),landingForm,note};
+  return {page:page.url.href,contacts:cs,phone_count:phones.size,email_count:emails.size,eligible:candidates.size,checks,recommendation,contactTextDetected:hasContactText(markers),landingForm,unverifiedForm:!!parsed.unverifiedForm,note};
 }
 
 export default { async fetch(request, env) {

@@ -2,9 +2,10 @@
 
 A first-pass tool for turning one public page URL into a factual, editable HubSpot note. The source is public; the hosted app is owner-only, and the Mac edition runs on your computer. Neither edition changes WordPress, connects to HubSpot, or sends outreach.
 
+- **[Open the hosted playtest](https://clark-operations-website-checkup.foggypeony1024.chatgpt.site/)** (owner-only).
 - **Hosted edition:** see [hosted setup, current behavior, and limits](hosted/).
 - **Mac edition:** follow the steps below. The local edition uses the original simpler recommendation logic.
-- **Hosted version:** [0.3.7](VERSION). The hosted app includes a separate Full Audit mode for sampled HTTPS, redirects, availability, and basic search and accessibility evidence, plus a URL-first Page Scan and optional Lighthouse import. Page Scan checks contact routes, form labels, vague calls to action, generic headings, and local business signals on one page without consuming the daily link-check and audit allowance. Completed reports open a print preview and offer a browser-generated text PDF.
+- **Hosted version:** [0.3.8](VERSION). The hosted app includes a separate Full Audit mode for sampled HTTPS, redirects, availability, and basic search and accessibility evidence, plus a URL-first Page Scan and optional Lighthouse import. Page Scan checks contact routes, form labels, vague calls to action, generic headings, local business signals, social-preview tags, and image sizing on one page without consuming the daily link-check and audit allowance. Completed reports open a print preview and offer a browser-generated text PDF.
 - **Version history:** see [CHANGELOG.md](CHANGELOG.md).
 
 ## Run on a Mac
