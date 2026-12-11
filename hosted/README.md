@@ -4,6 +4,8 @@ This version runs as a Cloudflare Worker on an owner-private ChatGPT Site. Sign 
 
 ## What the report means
 
+- Full Audit is a sample, not a sitewide crawl. The report and copied note show when the 10-URL limit is reached, how many discovered URLs were left out, and whether redirects reduced the number of distinct pages inspected. Sitemap discovery is shown separately.
+
 - Full Audit flags contact or booking links that land on the homepage instead of their linked address. The report tells you where the link was found and notes whether the homepage contains an inquiry form. The result is a manual review item, not a broken-link verdict.
 
 - Full Audit lists distinct sampled pages that share a title. Pages with noindex, alternate preferred URLs, and URL variants are excluded from this comparison. This is a review of page HTML, not a prediction of [Google search result titles](https://developers.google.com/search/docs/appearance/title-link).

@@ -1,5 +1,10 @@
 # Changelog
 
+## v0.4.17 · 2026-12-11
+
+- Full Audit reports when the 10-URL sampling limit is reached and how many discovered URLs were left out. When redirects end at the same page, distinguish readable responses from distinct pages.
+- Keep coverage and sitemap discovery in the copied note as well as the report. Page Scan no longer suggests it found links when it found none eligible. No request or allowance changes.
+
 ## v0.4.16 · 2026-12-11
 
 - Full Audit flags sampled contact or booking links that land back on the homepage even though the final page returns successfully. Review the link and its destination rather than calling it broken.

@@ -1116,3 +1116,27 @@ test('Full Audit reports inquiry links redirected home as review items without e
   await run(false,true);
   assert.deepEqual(visited,['/']);
 });
+
+test('Full Audit carries scope, sitemap, and distinct destinations into the copied note',async()=>{
+  const {fullAudit}=await import('./dist/server/full-audit.mjs'),url=new URL('https://example.org/'),visited=[];
+  const run=(count,singlePage=false)=>fullAudit(url,'tool.test',{singlePage,publicURL,net:async target=>{
+    visited.push(target.pathname);
+    const dest=target.pathname==='/alias'?url:target;
+    return {url:dest,status:target.pathname==='/sitemap.xml'?404:200,html:dest.pathname};
+  },parse:async path=>({top:new Set(),links:path==='/'&&count?[{href:'/alias',text:'Alias'},...Array.from({length:count-1},(_,i)=>({href:'/page-'+i,text:'Details'}))]:[]})});
+  const limited=await run(12);
+  assert.match(limited.coverage,/10 of 10 sampled HTTPS URLs.*9 distinct pages after redirects.*10-URL sample limit.*3 more discovered URLs were not sampled/);
+  assert.match(limited.note,/Sitemap discovery: No sitemap URL list read \(HTTP 404\)/);
+  assert.match(limited.note,/3 more discovered URLs were not sampled/);
+  assert.equal(visited.length,11);
+  visited.length=0;
+  const small=await run(1);
+  assert.match(small.coverage,/1 distinct page after redirects.*sample, not a sitewide crawl/);
+  assert.doesNotMatch(small.coverage,/sample limit/);
+  assert.equal(visited.length,3);
+  visited.length=0;
+  const scan=await run(0,true);
+  assert.match(scan.coverage,/No eligible links were found/);
+  assert.doesNotMatch(scan.note,/Sitemap discovery/);
+  assert.deepEqual(visited,['/']);
+});

@@ -257,22 +257,33 @@ export async function fullAudit(start,ownHost,{net,parse,publicURL,singlePage=fa
   const priorities=ranked.slice(0,3),checked=pages.filter(p=>p.state==='HTML checked').length;
   const challenges=pages.filter(p=>p.state==='Browser challenge').length;
   const otherUnchecked=pages.length-checked-challenges;
+  const distinctReadable=new Set(pages.filter(p=>p.state==='HTML checked').map(p=>p.final)).size;
+  const remaining=queue.size;
+  const limitReached=!singlePage&&attempted.size>=MAX_PAGES;
+  const scopeNote=singlePage?'':limitReached
+    ?'Reached the '+MAX_PAGES+'-URL sample limit.'+(remaining
+      ?' '+remaining+' more discovered '+(remaining===1?'URL was':'URLs were')+' not sampled.'
+      :' Other pages may exist beyond this sample.')
+    :'This is a sample, not a sitewide crawl.';
   const coverage=(singlePage
-    ?(checked?'The entered page had readable HTML. Links were found but were not visited.':'No sampled page HTML was checked. Contact paths and links were not assessed.')
+    ?(checked?'The entered page had readable HTML. '+(remaining?'Eligible links were found but not visited.':'No eligible links were found in the checked HTML.'):'No sampled page HTML was checked. Contact paths and links were not assessed.')
     :checked+' of '+pages.length+' sampled HTTPS URLs had readable page HTML.')+
     (challenges?' '+challenges+(challenges===1?' URL returned':' URLs returned')+' a browser challenge instead of page content.':'')+
     (!singlePage&&otherUnchecked?' '+otherUnchecked+(otherUnchecked===1?' other URL had':' other URLs had')+' no page-content verdict.':'')+
-    (!singlePage&&!checked?' Contact paths and links were not assessed.':'');
+    (!singlePage&&!checked?' Contact paths and links were not assessed.':'')+
+    (!singlePage&&distinctReadable<checked?' The readable responses covered '+distinctReadable+' distinct '+(distinctReadable===1?'page':'pages')+' after redirects.':'')+
+    (scopeNote?' '+scopeNote:'');
   const focus=singlePage?selectScanFocus(checked,ranked,manual):selectAuditFocus(checked,ranked,manual);
   const noteFinding=f=>f.affectedPages
     ?['- '+f.title+' ('+f.affectedPages.length+' sampled pages) — '+f.evidence,...f.affectedPages.map(url=>'  '+url)]
     :['- '+f.title+' at '+f.url+' — '+f.evidence];
   const note=[(singlePage?'Website page scan: ':'Website audit: ')+entered,coverage,
+    ...(!singlePage?['Sitemap discovery: '+sitemap+'.']:[]),
     ...(focus?['Start here ('+focus.level+'): '+focus.action,
       ...(focus.url?[(focus.affectedCount>1?'Example page: ':'Page: ')+focus.url]:[]),
       ...(singlePage||focus.level==='Verify first'?['Why: '+focus.evidence]:[])]:[]),
     ...(singlePage?(pages[0].observations||[]).filter(x=>x.label!=='Not tested').map(x=>x.label+': '+x.evidence):[]),
     ...(priorities.length?priorities.flatMap(noteFinding):[checked?'No verified priority issues in this sample.':'No page-content verdict was made.']),
     ...(manual.length?[(singlePage?'Manual review: '+manual.map(f=>f.title).slice(0,3).join('; ')+(manual.length>3?'; plus '+(manual.length-3)+' more':'')+'. ':manual.length+' result(s) need a manual check. ')+'These are not confirmed defects.',...(!singlePage?manual.filter(f=>f.affectedPages||['contact-label-mismatch','inquiry-home-redirect'].includes(f.kind)).slice(0,3).flatMap(noteFinding):[])]:[])].join('\n');
-  return {page:entered,singlePage,pages,focus,priorities,additional:ranked.slice(3),manual,coverage,sitemap,remaining:queue.size,checked,note};
+  return {page:entered,singlePage,pages,focus,priorities,additional:ranked.slice(3),manual,coverage,sitemap,remaining,checked,note};
 }

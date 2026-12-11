@@ -349,7 +349,7 @@ function showAudit(data) {
     $('audit-pages').append(li);
   }
   document.dispatchEvent(new CustomEvent('checkup-audit-pages',{detail:{pages:data.pages}}));
-  $('audit-discovery').textContent = data.singlePage ? (data.checked?data.remaining+' eligible link(s) found in the page HTML; none visited.':'No page links assessed.') : 'Sitemap: '+data.sitemap+'.'+(data.remaining?' '+data.remaining+' discovered URL(s) not sampled.':'');
+  $('audit-discovery').textContent = data.singlePage ? (data.checked?data.remaining+' eligible link(s) found in the page HTML; none visited.':'No page links assessed.') : 'Sitemap discovery: '+data.sitemap+'.';
 }
 $('form').addEventListener('submit', async event => {
   event.preventDefault();
