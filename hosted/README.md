@@ -4,6 +4,8 @@ This version runs as a Cloudflare Worker on an owner-private ChatGPT Site. Sign 
 
 ## What the report means
 
+- Page Scan counts recognized external iframe declarations for common map, video, form, and scheduling services, including `data-src` placeholders. It can flag frames lacking a title or ARIA labeling attribute; see [W3C’s iframe title guidance](https://www.w3.org/WAI/WCAG21/Techniques/html/H64.html). The checker neither loads those widgets nor measures their speed, tests their forms, or includes their URLs in the report. Unknown providers and frames inserted only by JavaScript may not appear.
+
 - Page Scan checks image-only links and buttons for a name in the existing HTML. It distinguishes these from standalone decorative images and skips controls with text, alt text, a declared label, or other possible naming markup. Findings are browser follow-ups, not screen-reader test results. See [W3C’s functional images guide](https://www.w3.org/WAI/tutorials/images/functional/).
 
 - Full Audit prioritizes a missing page when already-checked HTML links to it as a contact or booking route. It shows the number of sampled source pages and up to three examples with link wording where available. Only sampled destinations with HTTP 404 or 410 qualify. It does not click links in a browser, submit forms, or add requests.

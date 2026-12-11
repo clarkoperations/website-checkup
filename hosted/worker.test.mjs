@@ -831,3 +831,43 @@ test('image-only control evidence is included in Page Scan using its original re
   assert.match(r.note,/Start here.*flagged image links or buttons/);
   assert.match(r.note,/Why:.*\/shop/);
 });
+
+test('Page Scan reads known embedded content without treating unnamed frames as failed content or exposing their URLs',async()=>{
+  const {collectScan,scanEvidence}=await import('./dist/server/page-evidence.mjs');
+  const handlers=new Map(),rewriter={on(key,handler){handlers.set(key,handler);return this;}};
+  const scan=collectScan(rewriter,'');
+  const emit=(key,tagName,attrs={})=>{
+    let end=()=>{};handlers.get(key).element({tagName,canHaveContent:true,hasAttribute:k=>Object.hasOwn(attrs,k),getAttribute:k=>attrs[k]??null,onEndTag:fn=>{end=fn;}});
+    return ()=>end();
+  };
+  const frame=attrs=>emit('iframe','iframe',attrs);
+  frame({src:'https://www.google.com/maps/embed?private=unknown'});
+  frame({src:'about:blank','data-src':'//calendly.com/demo/booking','aria-labelledby':'added-by-script'});
+  frame({src:'https://player.vimeo.com/video/42',title:'Meet the staff'});
+  frame({src:'https://docs.google.com/forms/d/demo/viewform'});
+  frame({src:'https://www.youtube.com.evil.org/embed/not-video'});
+  frame({src:'/native-widget'});
+  frame({src:'https://www.youtube.com/embed/private',srcdoc:'standalone'});
+  frame({src:'https://www.youtube.com/embed/private',hidden:''});
+  const hidden=emit('template, noscript, [hidden], [aria-hidden], [style]','template');
+  frame({src:'https://www.youtube.com/embed/private'});hidden();
+  const r=scanEvidence({scan:scan(),links:[]},'https://example.org/','Example shop');
+  assert.match(r.observations.find(p=>p.label==='Embedded content').evidence,/1 map, 1 scheduling \(deferred\), 1 video, 1 form.*not checked/);
+  assert.match(r.observations[0].evidence,/No contact route verified/);
+  const result=r.findings.find(f=>f.title==='Check labels on embedded content');
+  assert.equal(result.state,'manual');
+  assert.match(result.evidence,/2 detected frames.*map, form/);
+  assert.doesNotMatch(JSON.stringify(r),/private=|evil\.org|calendly\.com/);
+});
+
+test('embed label evidence reaches Page Scan notes without requesting any frame',async()=>{
+  const {fullAudit}=await import('./dist/server/full-audit.mjs');
+  const target=new URL('https://example.org/'),seen=[];
+  const r=await fullAudit(target,'tool.test',{singlePage:true,publicURL,
+    net:async url=>{seen.push(url.href);return {url,status:200,html:'fixture'};},
+    parse:async()=>({links:[],top:new Set(),seo:{title:'About the shop',description:'About',canonical:[],robots:[],viewport:'width=device-width',lang:'en'},
+      scan:{vague:[],unlabeled:[],headings:[],frames:[{source:'https://www.youtube.com/embed/demo',named:false}]}})});
+  assert.deepEqual(seen,[target.href]);assert.equal(r.focus.level,'Verify in a browser');
+  assert.match(r.note,/Start here.*flagged embeds/);
+  assert.match(r.note,/Embedded content: Recognized embeds declared in HTML: 1 video/);
+});

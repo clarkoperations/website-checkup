@@ -1,5 +1,11 @@
 # Changelog
 
+## v0.4.9 · 2026-12-11
+
+- Page Scan identifies supported embedded maps, video players, forms, and scheduling widgets in the checked HTML, including common deferred embeds.
+- Flag recognized frames without a title or ARIA labeling attribute for review. Do not treat an embed as a verified contact route, a working player, or a submitted form.
+- No embedded URLs are requested or included in the report, and no additional live checks are used.
+
 ## v0.4.8 · 2026-12-11
 
 - Page Scan flags image-only links and buttons when checked markup offers no discernible name. Decorative standalone images and controls with an apparent label are not flagged by this check.

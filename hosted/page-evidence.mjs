@@ -112,7 +112,7 @@ function capture(target,t,limit=240){
   if(target.text.length<limit)target.text+=t.text.slice(0,limit-target.text.length);
 }
 export function collectScan(rewriter,html) {
-  const fields=[],labels=[],headings=[],controls=[],refs=new Map(),schemas=[];
+  const fields=[],labels=[],headings=[],controls=[],refs=new Map(),schemas=[],frames=[];
   let heading,control,label,ref,ld,hiddenDepth=0;
   const preview={title:false,image:false,description:false};
   let images=0,imagesWithoutDimensions=0;
@@ -167,6 +167,13 @@ export function collectScan(rewriter,html) {
       },
       text(t){for(let row=ref,n=0;row&&n++<24;row=row.parent)capture(row,t);}
     })
+    .on('iframe',{element(e){
+      if(hiddenDepth||!visible(e)||e.hasAttribute('srcdoc')||frames.length>=40)return;
+      const raw=clean(e.getAttribute('src'));
+      const source=raw&&!/^about:blank(?:#.*)?$/i.test(raw)?raw:clean(e.getAttribute('data-src'));
+      if(!source||source.length>2048)return;
+      frames.push({source,deferred:source!==raw,named:['title','aria-label','aria-labelledby'].some(attr=>!!clean(e.getAttribute(attr)))});
+    }})
     .on('script[type="application/ld+json"]',{
       element(e){
         if(schemas.length>=12)return;
@@ -183,7 +190,7 @@ export function collectScan(rewriter,html) {
     const explicit=new Set(labels.filter(x=>x.id&&labelText(x)).map(x=>x.id));
     const refText=x=>!!x&&x.split(/\s+/).some(id=>clean(refs.get(id)?.text));
     return {
-      preview,images,imagesWithoutDimensions,businessContact:schema.contact,
+      preview,images,imagesWithoutDimensions,frames,businessContact:schema.contact,
       headings:headings.map(x=>clean(x.text)).filter(Boolean),
       vague:controls.flatMap(x=>{const title=(clean(x.aria)||clean(x.text)||clean(x.title));return !x.imageAlt&&!refText(x.refs)&&genericControl.test(title)?[{kind:x.kind,text:title}]:[];}),
       imageControlsWithoutName:controls.filter(x=>x.hasImage&&!x.imageAlt&&!x.alternative&&!x.disabled&&!x.nonNative&&
@@ -276,6 +283,35 @@ export function missingContactDestinationText(missing){
   return details.length?details.join(' and ')+' in the checked HTML. Scripts may set the destination later; verify in the browser without calling or sending.':'';
 }
 
+function recognizedFrame(host,path){
+  if(/^(?:www\.)?google\.com$/.test(host)&&/^\/maps\/embed(?:\/|$)/.test(path))return 'map';
+  if((/^(?:www\.)?youtube(?:-nocookie)?\.com$/.test(host)&&/^\/embed\//.test(path))||
+    (host==='player.vimeo.com'&&/^\/video\//.test(path)))return 'video';
+  if(/^(?:www\.)?calendly\.com$/.test(host)||host==='meetings.hubspot.com')return 'scheduling';
+  if((host==='docs.google.com'&&/^\/forms\//.test(path))||/(?:^|\.)hsforms\.(?:com|net)$/.test(host))return 'form';
+  return null;
+}
+
+export function frameEvidence(frames,base,page){
+  const counts=new Map(),unnamed=new Map();
+  const origin=new URL(page).origin;
+  let unnamedCount=0;
+  for(const frame of frames||[]){
+    let target;
+    try{target=new URL(frame.source,base);}catch{continue;}
+    if(!['http:','https:'].includes(target.protocol)||target.username||target.password||target.origin===origin)continue;
+    const type=recognizedFrame(target.hostname,target.pathname);
+    if(!type)continue; // Ignore tracking, consent, and unrecognized widgets.
+    const label=type+(frame.deferred?' (deferred)':'');
+    counts.set(label,(counts.get(label)||0)+1);
+    if(!frame.named){
+      unnamedCount++;
+      unnamed.set(type,(unnamed.get(type)||0)+1);
+    }
+  }
+  return {counts,unnamed,unnamedCount};
+}
+
 export function scanEvidence(parsed,url,title) {
   const signals=parsed.scan;
   if(!signals)return null;
@@ -331,6 +367,17 @@ export function scanEvidence(parsed,url,title) {
       evidence:'Business '+kinds+' found in structured data. This does not show that visitors can see or use those details.'});
   }
   if(parsed.unverifiedForm&&!parsed.hasForm)observations.push({label:'Forms to review',evidence:'A form or embed was detected, but its purpose could not be confirmed. Check the rendered page before counting it as a way to contact the business.'});
+  const embeds=frameEvidence(signals.frames,base,page);
+  if(embeds.counts.size){
+    const summary=[...embeds.counts].map(([kind,n])=>n+' '+kind).join(', ');
+    observations.push({label:'Embedded content',evidence:'Recognized embeds declared in HTML: '+summary+'. Their content and load behavior were not checked.'});
+  }
+  if(embeds.unnamedCount){
+    const kinds=[...embeds.unnamed.keys()].join(', ');
+    add('manual','Check labels on embedded content',
+      embeds.unnamedCount+' detected frame'+(embeds.unnamedCount===1?' has':'s have')+' no title or ARIA label in the checked HTML ('+kinds+'). Verify in the rendered page. If unnamed, give the frame a title that describes its purpose.',23,
+      'Check that the flagged embeds have descriptive names.');
+  }
   if(signals.preview){
     const present=Object.entries(signals.preview).filter(([,value])=>value).map(([key])=>key);
     observations.push({label:'Social link preview',evidence:present.length?'Preview tags found for '+present.join(', ')+'. How the link actually looks when shared was not checked.':'No social preview title, description, or image tags found in the checked HTML. Platforms may still generate a preview.'});
