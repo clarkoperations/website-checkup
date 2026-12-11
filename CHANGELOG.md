@@ -1,5 +1,10 @@
 # Changelog
 
+## v0.4.16 · 2026-12-11
+
+- Full Audit flags sampled contact or booking links that land back on the homepage even though the final page returns successfully. Review the link and its destination rather than calling it broken.
+- If a homepage inquiry form was detected, note that the redirect may be intentional and do not make it the top recommendation. No extra requests or daily checks.
+
 ## v0.4.15 · 2026-12-11
 
 - Full Audit shows the actual repeated title and affected sampled pages, and suggests a review rather than claiming a search problem.

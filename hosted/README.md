@@ -4,6 +4,8 @@ This version runs as a Cloudflare Worker on an owner-private ChatGPT Site. Sign 
 
 ## What the report means
 
+- Full Audit flags contact or booking links that land on the homepage instead of their linked address. The report tells you where the link was found and notes whether the homepage contains an inquiry form. The result is a manual review item, not a broken-link verdict.
+
 - Full Audit lists distinct sampled pages that share a title. Pages with noindex, alternate preferred URLs, and URL variants are excluded from this comparison. This is a review of page HTML, not a prediction of [Google search result titles](https://developers.google.com/search/docs/appearance/title-link).
 
 - Page Scan and Full Audit can flag email or phone fields in detected inquiry forms that use plain text without a keyboard hint. Check on a phone before changing the markup. The HTML [inputmode attribute](https://html.spec.whatwg.org/dev/interaction.html#input-modalities:-the-inputmode-attribute) hints the keyboard without changing validation. No form is submitted.

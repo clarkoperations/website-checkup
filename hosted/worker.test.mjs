@@ -1089,3 +1089,30 @@ test('shared title review uses distinct sampled pages and excludes intentional v
   assert.equal(page.manual.some(x=>x.kind==='shared-page-title'),false);
   assert.deepEqual(visited,['/']);
 });
+
+test('Full Audit reports inquiry links redirected home as review items without extra requests',async()=>{
+  const {fullAudit}=await import('./dist/server/full-audit.mjs');
+  const url=new URL('https://example.org/'),visited=[];
+  const run=(form,singlePage=false)=>fullAudit(url,'tool.test',{singlePage,publicURL,net:async target=>{
+    visited.push(target.pathname);
+    const dest=['/booking','/news'].includes(target.pathname)?url:target;
+    return {url:dest,status:target.pathname==='/sitemap.xml'?404:target.pathname==='/contact'?403:200,html:dest.pathname};
+  },parse:async path=>({hasForm:form,top:new Set(),links:path==='/'?[{href:'/booking',text:'Book online'},{href:'/news',text:'News'},{href:'/contact',text:'Contact'}]:[],
+    seo:{title:'Local business',description:'A service',robots:[],canonical:[],viewport:'width=device-width',lang:'en'}})});
+  const noForm=await run(false);
+  const findings=noForm.manual.filter(f=>f.kind==='inquiry-home-redirect');
+  assert.equal(findings.length,1);
+  assert.equal(findings[0].url,url.origin+'/booking');
+  assert.equal(noForm.priorities.length,0);
+  assert.match(noForm.focus.action,/promised contact or booking option/);
+  assert.match(noForm.note,/“Book online”/);
+  assert.deepEqual(new Set(visited),new Set(['/','/sitemap.xml','/booking','/news','/contact']));
+  assert.equal(visited.length,5);
+  visited.length=0;
+  const form=await run(true);
+  assert.equal(form.focus,null);
+  assert.match(form.manual.find(f=>f.kind==='inquiry-home-redirect').evidence,/may be intentional/);
+  visited.length=0;
+  await run(false,true);
+  assert.deepEqual(visited,['/']);
+});

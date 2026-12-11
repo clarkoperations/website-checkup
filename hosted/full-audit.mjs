@@ -229,6 +229,19 @@ export async function fullAudit(start,ownHost,{net,parse,publicURL,singlePage=fa
         urls[0],null,22,{affectedPages:urls});
     }
   }
+  if(!singlePage)for(const page of pages){
+    const origins=inquiryOrigins.get(page.url);
+    if(page.state!=='HTML checked'||!page.final||!origins?.size)continue;
+    const start=new URL(page.url), end=new URL(page.final);
+    if(start.pathname==='/'||end.pathname!=='/'||siteKey(start)!==siteKey(end))continue;
+    const [origin,label]=origins.entries().next().value;
+    const details=(label?'The link “'+label+'”':'The link')+' on '+origin+' landed on '+end.href+' rather than the linked address.';
+    const landing=page.contactForm?' An inquiry form was detected on the homepage; the redirect may be intentional.':' Check whether the homepage gives visitors the contact or booking option the link promises.';
+    finding({state:'manual',kind:'inquiry-home-redirect',title:'Contact or booking link redirects to the homepage',
+      evidence:details+landing,
+      ...(!page.contactForm?{focus:{action:'Follow the flagged link and confirm it takes customers to the promised contact or booking option.'}}:{})},
+      page.url,origin,page.contactForm?24:7);
+  }
   if(!singlePage)for(const f of verified){
     const origins=inquiryOrigins.get(f.url);
     if(f.title!=='Page not found'||!origins?.size)continue;
@@ -260,6 +273,6 @@ export async function fullAudit(start,ownHost,{net,parse,publicURL,singlePage=fa
       ...(singlePage||focus.level==='Verify first'?['Why: '+focus.evidence]:[])]:[]),
     ...(singlePage?(pages[0].observations||[]).filter(x=>x.label!=='Not tested').map(x=>x.label+': '+x.evidence):[]),
     ...(priorities.length?priorities.flatMap(noteFinding):[checked?'No verified priority issues in this sample.':'No page-content verdict was made.']),
-    ...(manual.length?[(singlePage?'Manual review: '+manual.map(f=>f.title).slice(0,3).join('; ')+(manual.length>3?'; plus '+(manual.length-3)+' more':'')+'. ':manual.length+' result(s) need a manual check. ')+'These are not confirmed defects.',...(!singlePage?manual.filter(f=>f.affectedPages||f.kind==='contact-label-mismatch').slice(0,3).flatMap(noteFinding):[])]:[])].join('\n');
+    ...(manual.length?[(singlePage?'Manual review: '+manual.map(f=>f.title).slice(0,3).join('; ')+(manual.length>3?'; plus '+(manual.length-3)+' more':'')+'. ':manual.length+' result(s) need a manual check. ')+'These are not confirmed defects.',...(!singlePage?manual.filter(f=>f.affectedPages||['contact-label-mismatch','inquiry-home-redirect'].includes(f.kind)).slice(0,3).flatMap(noteFinding):[])]:[])].join('\n');
   return {page:entered,singlePage,pages,focus,priorities,additional:ranked.slice(3),manual,coverage,sitemap,remaining:queue.size,checked,note};
 }
