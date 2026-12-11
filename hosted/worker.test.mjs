@@ -501,3 +501,40 @@ test('share-preview and image-sizing evidence use the same one-page request and 
   assert.match(r.note,/Social link preview: Preview tags found for title, image/);
   assert.match(r.note,/Image layout: 3 of 4 image\(s\).*layout shift was not tested/i);
 });
+
+test('Browser review makes zero requests and exports only reviewer-entered observations',async()=>{
+  const {runInNewContext}=await import('node:vm'),{readFileSync}=await import('node:fs');
+  const script=readFileSync(new URL('./index.html',import.meta.url),'utf8').split('<script>')[1].split('</script>')[0];
+  const nodes=new Map();let requests=0,copied,pdf,reject=false;
+  const make=tag=>({tag,hidden:false,value:'',textContent:'',children:[],handlers:{},
+    append(child){this.children.push(child);},replaceChildren(){this.children=[];},focus(){},select(){this.selected=true;},
+    addEventListener(k,f){this.handlers[k]=f;},removeAttribute(){},querySelectorAll(){return [];},
+    cloneNode(){return make(tag);}
+  });
+  const get=id=>{if(!nodes.has(id))nodes.set(id,make(id));return nodes.get(id);};
+  const create=tag=>{const el=make(tag);Object.defineProperty(el,'id',{set:id=>nodes.set(id,el)});return el;};
+  const context={document:{getElementById:get,createElement:create,body:{classList:{remove(){}}}},window:{addEventListener(){}},
+    Blob,File,navigator:{clipboard:{writeText:async text=>{if(reject)throw Error();copied=text;}}},
+    fetch:async()=>{requests++;throw Error('Unexpected network');},
+    URL:class extends URL{static createObjectURL(b){pdf=b;return 'blob:report';}static revokeObjectURL(){}}
+  };
+  runInNewContext(script,context);
+  get('mode').value='manual';get('mode').handlers.change();
+  get('url').value='example.org/contact';await get('form').handlers.submit({preventDefault(){}});
+  assert.equal(get('review-open').href,'https://example.org/contact');
+  assert.equal(get('browser-review-details').open,true);
+  assert.match(get('note').value,/No automated checks were run/);
+  get('review-contact-flow').value='issue';
+  get('review-notes').value='Send button clipped on phone.';
+  await get('copy').handlers.click();
+  assert.match(copied,/Manual browser observations.*\n- Contact or booking action is easy to find — Issue observed\./);
+  assert.doesNotMatch(copied,/Keyboard|Phone layout/);
+  get('print-live').handlers.click();assert.match((await pdf.text()).replace(/\\([0-7]{3})/g,(_,code)=>String.fromCharCode(parseInt(code,8))),/Send button clipped on phone/);
+  reject=true;
+  await get('copy').handlers.click();assert.equal(get('copy-text').value,copied);assert.equal(get('copy-text').selected,true);
+  get('url').value='javascript:alert(1)';await get('form').handlers.submit({preventDefault(){}});
+  assert.match(get('status').textContent,/valid website address/);
+  get('url').value='example.org/about';await get('form').handlers.submit({preventDefault(){}});
+  await get('copy').handlers.click();assert.doesNotMatch(get('copy-text').value,/clipped/);
+  assert.equal(requests,0);
+});

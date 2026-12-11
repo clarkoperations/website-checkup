@@ -4,6 +4,8 @@ This version runs as a Cloudflare Worker on an owner-private ChatGPT Site. Sign 
 
 ## What the report means
 
+- Choose **Browser review** to record your own observations without a server request or check. The same panel is available on scan results. Only filled-in observations are included, labeled as manual in the copied note and exported PDF. Entries stay in the current tab and reset for a new report.
+
 - Page Scan checks social share metadata and explicit image dimensions in the same HTML response. It does not fetch images, render a social card, or measure layout shift. An anonymous form or embed is shown as something to verify, not a confirmed contact path. Page Scan still uses no daily audit allowance.
 
 - In **Quick Link Check**, submit one public page URL. The check samples up to 12 internal page links, prioritizing the contact destination and navigation. HTTP 404 and 410 count as broken; blocked, failed, or inconclusive requests need a manual check.

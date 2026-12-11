@@ -1,5 +1,11 @@
 # Changelog
 
+## v0.3.9 · 2026-12-11
+
+- Add a standalone Browser review mode with no automated requests or checks used.
+- Record phone layout, menu, contact, form-label, and keyboard observations without submitting any forms.
+- Include separately labeled reviewer observations in the copyable HubSpot note and PDF, alongside any scan findings. Unchecked items are omitted.
+
 ## v0.3.8 · 2026-12-11
 
 - Add social preview tags and image-sizing evidence to Page Scan without loading extra pages or assets.
