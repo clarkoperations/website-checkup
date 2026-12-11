@@ -1,4 +1,4 @@
-import {collectScan,collectInquiry} from './page-evidence.mjs';
+import {collectScan,collectInquiry,contactLinkEvidence,missingContactDestinationText} from './page-evidence.mjs';
 import HTML from './html.mjs';
 import LIGHTHOUSE from './lighthouse-script.mjs';
 import {fullAudit} from './full-audit.mjs';
@@ -204,11 +204,12 @@ export async function audit(start, ownHost, net=fetchPage, parser=parse) {
   if(page.status<200||page.status>=300)throw Error('The page responded with HTTP '+page.status+'. No link verdicts were made.');
   let parsed;try{parsed=await parser(page.html);}catch(e){throw Error('HTML parser: '+e.name+' '+e.message);}
   const {links,top,ids=new Set(),markers={}}=parsed;
-  const contacts=new Map(), phones=new Set(), emails=new Set(), candidates=new Map();
+  const contacts=new Map(), candidates=new Map();
+  const {phone:phones,email:emails,missing}=contactLinkEvidence(links);
+  const missingDestination=missingContactDestinationText(missing);
   let external=null;
   for(const {href,text} of links) {
-    if(/^tel:.+/i.test(href)){phones.add(href);continue;}
-    if(/^mailto:.+/i.test(href)){emails.add(href.split('?')[0]);continue;}
+    if(/^(?:tel|mailto):/i.test(href))continue;
     const label=short(text), inNav=top.has(href);
     let target, rawURL;try{rawURL=new URL(href,page.url);target=publicURL(href,page.url);}catch{continue;}
     const url=target.href, path=target.pathname;
@@ -252,7 +253,8 @@ export async function audit(start, ownHost, net=fetchPage, parser=parse) {
         if(isPrimary&&status>=200&&status<300&&pageResult.html){
           try{
             const data=await parser(pageResult.html);
-            profile={hasForm:!!data.hasForm,direct:hasContactText(data.markers)||data.links.some(x=>/^(?:mailto:|tel:).+/i.test(x.href))};
+            const routes=contactLinkEvidence(data.links);
+            profile={hasForm:!!data.hasForm,direct:hasContactText(data.markers)||routes.phone.size+routes.email.size>0};
           }catch{}
         }
       }catch{}
@@ -265,6 +267,7 @@ export async function audit(start, ownHost, net=fetchPage, parser=parse) {
   const note=[
     'Website checkup: '+page.url.href, 'Contact path: '+contact,
     ...(parsed.unverifiedForm&&!landingForm?['A form or embed was detected, but its purpose needs browser review.']:[]),
+    ...(missingDestination?['Contact links to review: '+missingDestination]:[]),
     'Clickable details on landing page: '+phones.size+' phone link(s), '+emails.size+' email link(s).',
     'Contact details in landing-page text: '+(hasContactText(markers)?'detected or indicated in the markup.':'not verified; the browser may show additional information.'),
     'Links: '+checks.length+' sampled of '+candidates.size+' eligible; '+broken.length+' returned 404/410; '+unclear.length+' need a manual check.',
@@ -272,7 +275,7 @@ export async function audit(start, ownHost, net=fetchPage, parser=parse) {
     'Next step: '+recommendation.action,
     'Why: '+recommendation.reason
   ].join('\n');
-  return {page:page.url.href,contacts:cs,phone_count:phones.size,email_count:emails.size,eligible:candidates.size,checks,recommendation,contactTextDetected:hasContactText(markers),landingForm,unverifiedForm:!!parsed.unverifiedForm,note};
+  return {page:page.url.href,contacts:cs,phone_count:phones.size,email_count:emails.size,eligible:candidates.size,checks,recommendation,contactTextDetected:hasContactText(markers),landingForm,unverifiedForm:!!parsed.unverifiedForm,missingDestination,note};
 }
 
 export default { async fetch(request, env) {

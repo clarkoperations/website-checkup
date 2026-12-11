@@ -623,3 +623,42 @@ test('the report displays the Page Scan focus but hides it in Full Audit',async(
   data.singlePage=false;runInNewContext('showAudit(data);',ctx);
   assert.equal(get('scan-focus').hidden,true);
 });
+
+test('phone and email links distinguish empty destinations from plausible and unfamiliar formats',async()=>{
+  const {contactLinkDestination,contactLinkEvidence}=await import('./dist/server/page-evidence.mjs');
+  for(const href of ['tel:','tel:+','tel:%20','tel:;ext=42','mailto:','mailto:?subject=Questions','mailto:%20'])assert.equal(contactLinkDestination(href).state,'missing',href);
+  for(const href of ['tel:+44-20-7946-0958;ext=12','tel:1-800-FLOWERS','mailto:hello%40example.org?subject=Hi','mailto:?to=hi%40example.org'])assert.equal(contactLinkDestination(href).state,'present',href);
+  for(const href of ['mailto:placeholder','mailto:%ab','tel:CALLUS'])assert.equal(contactLinkDestination(href).state,'unverified',href);
+  assert.equal(contactLinkDestination('/contact'),null);
+  const row=contactLinkEvidence(['mailto:hi@example.org?subject=One','mailto:hi@example.org?subject=Two'].map(href=>({href})));
+  assert.equal(row.email.size,1);
+});
+
+test('Page Scan flags missing contact destinations without checking them or overriding an existing form',async()=>{
+  const {fullAudit}=await import('./dist/server/full-audit.mjs');
+  const url=new URL('https://example.org/'),requested=[];
+  const scan=async hasForm=>fullAudit(url,'tool.test',{singlePage:true,publicURL,
+    net:async target=>{requested.push(target.href);return {url,status:200,html:'fixture'};},
+    parse:async()=>({links:[{href:'tel:+',text:'Call'},{href:'mailto:?subject=Quote',text:'Email a quote'}],top:new Set(),hasForm,ids:new Set(),
+      seo:{title:'Residential cleaning',description:'Cleaning',canonical:[],robots:[],viewport:'width=device-width',lang:'en'},
+      scan:{headings:['Residential cleaning'],unlabeled:[],vague:[]}})});
+  const r=await scan(false);
+  assert.deepEqual(requested,[url.href]);
+  assert.equal(r.priorities.length,0);
+  assert.equal(r.pages[0].contactDetails,false);
+  assert.equal(r.focus.level,'Verify in a browser');
+  assert.match(r.focus.evidence,/without a number.*without a recipient/);
+  assert.match(r.pages[0].observations[0].evidence,/No contact route verified/);
+  const form=await scan(true);
+  assert.match(form.pages[0].observations[0].evidence,/form in HTML/);
+  assert.equal(form.focus.level,'No clear priority');
+  assert.equal(form.manual.length,1);
+});
+
+test('Quick check reports an empty email button instead of counting it as clickable contact',async()=>{
+  const url=new URL('https://example.org/');
+  const r=await audit(url,'tool.test',async()=>({url,status:200,html:'fixture'}),async()=>({links:[{href:'mailto:?subject=Quote',text:'Email'}],top:new Set()}));
+  assert.equal(r.email_count,0);
+  assert.match(r.note,/Contact links to review:.*without a recipient/);
+  assert.doesNotMatch(r.note,/add an email/i);
+});

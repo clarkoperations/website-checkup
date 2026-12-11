@@ -1,5 +1,11 @@
 # Changelog
 
+## v0.4.3 · 2026-12-11
+
+- Distinguish phone and email links with plausible destinations from empty links and unfamiliar formats.
+- Flag empty links as browser follow-up, not confirmed broken links. Keep existing form or other contact evidence in view.
+- No calls, emails, or additional live requests are made.
+
 ## v0.4.2 · 2026-12-11
 
 - Lead Page Scan and its exports with one evidence-backed next step. Separate observations from browser follow-up and state when no priority issue was found.

@@ -1,4 +1,4 @@
-import {pageEvidence,scanEvidence} from './page-evidence.mjs';
+import {pageEvidence,scanEvidence,contactLinkEvidence,missingContactDestinationText} from './page-evidence.mjs';
 const MAX_PAGES = 10;
 const CONCURRENCY = 3;
 const IMPORTANT = /\b(contact|consultation|quote|booking|book|appointments?|services?|shop|products?|about)\b/i;
@@ -87,8 +87,9 @@ export async function fullAudit(start,ownHost,{net,parse,publicURL,singlePage=fa
         const {rank,...result}=f;
         finding(result,r.end,r.item.source,rank);
       }
+      const direct=r.parsed?contactLinkEvidence(r.parsed.links):null;
       pages.push({url:r.url,final:r.end,status:r.status,state:r.error?r.error.state==='verified'?'Issue found':'Not verified':'HTML checked',via:r.item.source,
-        observations:scan?.observations,contactForm:r.parsed?.hasForm===true,unverifiedForm:r.parsed?.unverifiedForm===true,contactDetails:!!(r.parsed?.markers?.phone||r.parsed?.markers?.email||r.parsed?.markers?.protectedEmail||r.parsed?.links.some(l=>/^(?:tel|mailto):/i.test(l.href))),title:signals?.title||'',viewport:signals?.viewport||null,canonical:signals?.canonical||[]});
+        observations:scan?.observations,contactForm:r.parsed?.hasForm===true,unverifiedForm:r.parsed?.unverifiedForm===true,missingDestination:direct?missingContactDestinationText(direct.missing):'',contactDetails:!!(r.parsed?.markers?.phone||r.parsed?.markers?.email||r.parsed?.markers?.protectedEmail||direct?.phone.size||direct?.email.size),title:signals?.title||'',viewport:signals?.viewport||null,canonical:signals?.canonical||[]});
       if(!r.parsed)continue;
       for(const l of r.parsed.links.slice(0,300)){
         if(l.href.startsWith('#'))continue;

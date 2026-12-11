@@ -4,6 +4,8 @@ This version runs as a Cloudflare Worker on an owner-private ChatGPT Site. Sign 
 
 ## What the report means
 
+- Phone and email links count only when their markup contains a plausible destination. Placeholder links are flagged for browser review, and the tool does not test if the destination connects or receives email. The added evidence uses the existing page response.
+
 - Page Scan leads with **Start here**, one next step and the evidence for it. A browser follow-up is not a confirmed defect, and the report can say no priority was found. The same summary appears in copied notes and PDF exports.
 
 - Page Scan reads supported business and organization telephone or email values in the existing page’s JSON-LD. It labels those as metadata, not as proof customers can see or use them. No extra requests are sent.

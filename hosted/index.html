@@ -335,6 +335,7 @@ function showAudit(data) {
       if (row.contactDetails) add(li,'span','Phone or email details detected.','audit-line');
       if (row.contactForm) add(li,'span','Contact form detected. Submission was not tested.','audit-line');
       if (row.unverifiedForm) add(li,'span','A form or embed was detected. Check its purpose in a browser.','audit-line');
+      if (row.missingDestination) add(li,'span',row.missingDestination,'audit-line');
     }
     $('audit-pages').append(li);
   }
@@ -370,6 +371,7 @@ $('form').addEventListener('submit', async event => {
     for (const label of [`${data.checks.length} links sampled`, `${broken} broken`, `${manual} need a manual check`, `${data.phone_count} phone · ${data.email_count} email links`]) add($('tags'), 'span', label, 'tag');
     if (data.landingForm) add($('contacts'), 'li', 'Contact form detected on this page. Submission and delivery were not tested.');
     if (data.unverifiedForm) add($('contacts'), 'li', 'A form or embed was detected. Check its purpose in a browser.');
+    if (data.missingDestination) add($('contacts'), 'li', data.missingDestination);
     if (!data.contacts.length && !data.landingForm) add($('contacts'), 'li', 'No separate on-site contact link verified from the page HTML.');
     if (data.contactTextDetected) add($('contacts'), 'li', 'Phone or email details were detected in the page text or markup.');
     for (const item of data.contacts.slice(0, 5)) add($('contacts'), 'li',

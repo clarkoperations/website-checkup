@@ -193,13 +193,51 @@ export function structuredBusinessEvidence(scripts=[]){
 }
 
 const CONTACT_PATH=/(?:^contact[.! ]*$|\b(?:contact (?:us|me|our team|the team)|get in touch|book(?: now| online| a (?:call|consultation|visit|service|table|session|appointment))|request (?:a )?(?:(?:free|custom) )?(?:quote|consultation)|get (?:a )?(?:free )?(?:quote|estimate)|schedule (?:a )?(?:call|appointment))\b)/i;
+export function contactLinkDestination(href=''){
+  const matched=String(href).trim().match(/^(tel|mailto):(.*)$/is);
+  if(!matched)return null;
+  const kind=matched[1].toLowerCase()==='tel'?'phone':'email';
+  const [payload,params='']=matched[2].split(/\?(.*)/s,2);
+  let destination;
+  try{destination=decodeURIComponent(payload).trim();}catch{return {kind,state:'unverified'};}
+  const result=(state,key)=>({kind,state,...(key?{key}:{})});
+  if(kind==='phone'){
+    const number=destination.split(';')[0];
+    if(!number||/^[+()#.*\s-]+$/.test(number))return result('missing');
+    // A plausible dial string is not evidence the number connects.
+    return /\d/.test(number)&&/^[+\d(][a-z0-9()+.\s*#-]*$/i.test(number)?result('present',destination):result('unverified');
+  }
+  const recipients=[destination,...[...new URLSearchParams(params)].filter(([name])=>/^(?:to|cc|bcc)$/i.test(name)).map(([,value])=>value)]
+    .flatMap(value=>value.split(',')).map(value=>value.trim()).filter(Boolean);
+  if(!recipients.length||recipients.every(x=>/^#+$/.test(x)))return result('missing');
+  // Don't validate deliverability, DNS, or stricter address syntax.
+  const plausible=recipients.filter(x=>/^[^\s@]+@[^\s@]+$/.test(x));
+  return plausible.length?result('present',[...new Set(plausible)].sort().join(',')):result('unverified');
+}
+
+export function contactLinkEvidence(links=[]){
+  const found={phone:new Set(),email:new Set(),missing:{phone:0,email:0},unverified:0};
+  for(const link of links){
+    const result=contactLinkDestination(link.href);
+    if(result?.state==='present')found[result.kind].add(result.key);
+    else if(result?.state==='missing')found.missing[result.kind]++;
+    else if(result?.state==='unverified')found.unverified++;
+  }
+  return found;
+}
+
+export function missingContactDestinationText(missing){
+  const details=[missing.phone?missing.phone+' phone link(s) without a number':null,missing.email?missing.email+' email link(s) without a recipient':null].filter(Boolean);
+  return details.length?details.join(' and ')+' in the checked HTML. Scripts may set the destination later; verify in the browser without calling or sending.':'';
+}
+
 export function scanEvidence(parsed,url,title) {
   const signals=parsed.scan;
   if(!signals)return null;
   const findings=[];
   const add=(state,title,evidence,rank,action)=>findings.push({state,title,evidence,rank,...(action?{focus:{rank,action}}:{})});
-  const phones=parsed.links.some(x=>/^tel:.+/i.test(x.href));
-  const emails=parsed.links.some(x=>/^mailto:.+/i.test(x.href));
+  const links=contactLinkEvidence(parsed.links);
+  const phones=links.phone.size>0,emails=links.email.size>0;
   const keyPage=value=>{const page=new URL(value);page.hash='';return page.href;};
   const page=keyPage(url);
   let base=page;
@@ -233,11 +271,15 @@ export function scanEvidence(parsed,url,title) {
     samePageContact?'contact or booking jump link with a matching target in HTML':null,
     other?'contact or booking link (destination not checked)':null
   ].filter(Boolean);
+  const missingContact=missingContactDestinationText(links.missing);
+  if(missingContact)add('manual','A phone or email link has no destination in the HTML',
+    missingContact,7,routes.length?null:'Check the flagged phone or email link before relying on it as a contact path.');
   const observations=[
     {label:'Can customers reach you?',evidence:routes.length?'Found '+routes.join(', ')+'. No call, email, or form submission was tested.':'No contact route verified from this page’s HTML. Check the rendered page and mobile menu before recommending a change.'},
     {label:'Location',evidence:signals.location?'Street address detected in '+signals.location+'.':'Street address not verified here. Not every business should publish one.'},
     {label:'Hours',evidence:signals.hours?'Opening hours detected in '+signals.hours+'.':'Opening hours not verified here. They may be posted elsewhere or not apply.'}
   ];
+  if(links.unverified)observations.push({label:'Other phone or email links',evidence:links.unverified+' link(s) use a destination format this check could not read. They were not counted as phone or email destinations.'});
   if(signals.businessContact?.phone||signals.businessContact?.email){
     const kinds=[signals.businessContact.phone?'phone':null,signals.businessContact.email?'email':null].filter(Boolean).join(' and ');
     observations.push({label:'Business contact metadata',
